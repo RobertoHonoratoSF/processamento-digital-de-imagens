@@ -108,21 +108,23 @@ def order_filter(image: np.ndarray, size: int, kind: str) -> np.ndarray:
 
 
 def adaptive_median(image: np.ndarray, max_size: int) -> np.ndarray:
-    """Filtro adaptativo de mediana clássico, com janelas ímpares crescentes."""
     def channel(data: np.ndarray) -> np.ndarray:
-        medians = {s: ndimage.median_filter(data, s, mode="reflect") for s in range(3, max_size + 1, 2)}
-        minima = {s: ndimage.minimum_filter(data, s, mode="reflect") for s in medians}
-        maxima = {s: ndimage.maximum_filter(data, s, mode="reflect") for s in medians}
-        result = data.copy()
+        result = data.copy().astype(np.int32)
         unresolved = np.ones(data.shape, dtype=bool)
-        for size in medians:
-            med, low, high = medians[size], minima[size], maxima[size]
+        last_med = data.astype(np.int32)
+        for size in range(3, max_size + 1, 2):
+            med = ndimage.median_filter(data, size, mode="reflect").astype(np.int32)
+            low = ndimage.minimum_filter(data, size, mode="reflect").astype(np.int32)
+            high = ndimage.maximum_filter(data, size, mode="reflect").astype(np.int32)
+            last_med = med
             valid_median = (med > low) & (med < high) & unresolved
             noisy_pixel = (data <= low) | (data >= high)
             result[valid_median & noisy_pixel] = med[valid_median & noisy_pixel]
             unresolved[valid_median] = False
-        result[unresolved] = medians[max_size][unresolved]
-        return result
+            if not unresolved.any():
+                break
+        result[unresolved] = last_med[unresolved]
+        return _u8(result)
     return _channels(image, channel)
 
 
@@ -136,7 +138,7 @@ def laplacian_enhance(image: np.ndarray, size: int, gain: float) -> tuple[np.nda
     def channel(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         source = data.astype(float)
         if size > 3:
-            source = ndimage.uniform_filter(source, size=size, mode="reflect")
+            source = ndimage.gaussian_filter(source, sigma=size / 6, mode="reflect")
         lap = ndimage.laplace(source, mode="reflect")
         enhanced = _u8(data.astype(float) - gain * lap)
         visual = _u8(127.5 + lap / (np.max(np.abs(lap)) or 1) * 127.5)
