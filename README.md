@@ -7,7 +7,7 @@ com o tipo carregado não aparecem no seletor.
 
 ## Executar
 
-Requer Python 3.10 ou mais recente.
+Testado com Python 3.10 e as versões fixadas em `requirements.txt`.
 
 ```bash
 python -m venv .venv
@@ -36,19 +36,39 @@ uma imagem RGB. Limiarização e fatiamento produzem uma saída de intensidade e
 cinza. A equalização foi restringida a imagens `L`, conforme o exemplo explícito do
 enunciado.
 
-## Decisões para pontos ambíguos
+## Decisões matemáticas
 
-- **Tamanho de janela de Sobel e Laplaciano:** as máscaras diferenciais canônicas são 3×3.
-  Para cumprir o controle de janela exigido para filtros espaciais sem inventar coeficientes,
-  valores maiores que 3 aplicam uma pré-suavização uniforme com a janela escolhida e então
-  a máscara 3×3. A interface expõe 3, 5, ..., 15.
+- **Precisão:** os cálculos são feitos em `float64`; o resultado é arredondado ao inteiro
+  mais próximo e saturado em [0, 255] somente no final.
+- **Escala de cinza (limiarização e fatiamento em RGB):** Y = 0,2126R + 0,7152G + 0,0722B.
+- **Logarítmica:** s = c·ln(1 + r), com r ∈ [0, 255]. O valor padrão c = 255/ln 256 ≈ 45,99
+  leva 255 em 255.
+- **Potência:** s = 255·c·(r/255)^γ; c = 1 e γ = 1 reproduzem a imagem original.
+- **Equalização:** s(k) = round(255·CDF(k)), onde CDF é a distribuição acumulada normalizada.
+- **Média gaussiana:** máscara n×n explícita, w(x, y) ∝ exp(−(x² + y²)/2σ²), normalizada
+  para soma 1.
+- **Máscara de aguçamento:** g = f + k·(f − f̄), com f̄ obtida pela média gaussiana acima.
+- **Sobel:** máscara Gx n×n = suavização binomial (linhas) ⊗ derivada binomial (colunas);
+  Gy = Gxᵀ. Para n = 3 é a máscara clássica [[−1,0,1],[−2,0,2],[−1,0,1]]; para n > 3 a
+  máscara é reescalada para ter a mesma resposta da 3×3 em uma rampa. A magnitude
+  √(Gx² + Gy²) é dividida pelo máximo global (de todos os canais) para exibição.
+- **Laplaciano:** n = 3 usa [[0,1,0],[1,−4,1],[0,1,0]]; n > 3 usa d²/dx² ⊗ suavização +
+  suavização ⊗ d²/dy² (binomiais), reescalado para ter a mesma resposta da 3×3 em x² + y².
+  Todas têm soma zero (resposta nula em regiões constantes) e centro negativo, logo o realce
+  é g = f − c·∇²f. O **Laplaciano ajustado** é ∇²f escalado para [0, 255] (mínimo → 0,
+  máximo → 255).
 - **Bordas:** filtros espaciais usam reflexão, evitando faixas artificiais de zeros.
-- **Passa-alta:** a resposta, naturalmente centrada em zero, recebe nível visual 127,5 antes
-  da conversão para PNG para preservar componentes negativas na visualização.
+- **Domínio da frequência:** DFT 2-D por canal, sem padding, centralizada com `fftshift`.
+  D(u, v) é medida a partir de (M//2, N//2), posição exata da componente DC também para
+  dimensões ímpares. Gaussiano: H = exp(−D²/2D₀²); Butterworth: H = 1/(1 + (D/D₀)^2n);
+  passa-alta = 1 − passa-baixa. O resultado é a parte real da IDFT. O passa-baixa é saturado
+  em [0, 255]; o passa-alta (média nula) é escalado para [0, 255] para exibição.
 - **Ruído gaussiano:** “intensidade e distribuição” foi interpretado como desvio padrão e
   média; a semente também é configurável para permitir repetir a demonstração.
-- **Sal e pimenta:** “distribuição” foi interpretado como a fração de sal no total de pixels
-  corrompidos.
+- **Sal e pimenta:** cada pixel é corrompido com probabilidade igual à proporção informada
+  (a quantidade exata varia); “distribuição” é a fração de sal entre os pixels corrompidos.
+- **PNG:** profundidade e tipo de cor são lidos do cabeçalho IHDR; só são aceitos cinza de
+  8 bits e RGB de 8 bits por canal.
 
 ## Testes
 

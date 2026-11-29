@@ -1,4 +1,8 @@
-"""Operações de PDI puras: recebem e devolvem matrizes NumPy uint8."""
+"""Operações de PDI puras: recebem e devolvem matrizes NumPy uint8.
+
+Os cálculos intermediários são feitos em float64; a conversão para uint8
+(arredondamento ao inteiro mais próximo e saturação em [0, 255]) ocorre só no final.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,66 @@ from scipy import ndimage
 
 
 def _u8(image: np.ndarray) -> np.ndarray:
-    return np.clip(image, 0, 255).astype(np.uint8)
+    return np.clip(np.rint(image), 0, 255).astype(np.uint8)
+
+
+def _ajuste(data: np.ndarray) -> np.ndarray:
+    """Escala min-máx para [0, 255], usada só na visualização."""
+    minimo, maximo = float(data.min()), float(data.max())
+    if maximo - minimo < 1e-9:
+        return np.zeros(data.shape, dtype=np.uint8)
+    return _u8((data - minimo) * 255.0 / (maximo - minimo))
+
+
+def _binomial(n: int) -> np.ndarray:
+    """Coeficientes binomiais de (1 + x)^(n-1): suavização discreta de n pontos."""
+    coeficientes = np.array([1.0])
+    for _ in range(n - 1):
+        coeficientes = np.convolve(coeficientes, [1.0, 1.0])
+    return coeficientes
+
+
+def _grade(n: int) -> tuple[np.ndarray, np.ndarray]:
+    raio = n // 2
+    return np.mgrid[-raio : raio + 1, -raio : raio + 1].astype(np.float64)
+
+
+def mascara_gaussiana(tamanho: int, sigma: float) -> np.ndarray:
+    y, x = _grade(tamanho)
+    mascara = np.exp(-(x**2 + y**2) / (2 * sigma**2))
+    return mascara / mascara.sum()
+
+
+def mascara_sobel(tamanho: int) -> np.ndarray:
+    """Máscara Gx de Sobel n×n: suavização binomial ⊗ derivada binomial.
+
+    Para n=3 resulta na máscara clássica [[-1,0,1],[-2,0,2],[-1,0,1]]; para n>3 é
+    reescalada para ter a mesma resposta da 3×3 numa rampa f(x, y) = x.
+    """
+    derivada = np.convolve(_binomial(tamanho - 1), [-1.0, 1.0])
+    mascara = np.outer(_binomial(tamanho), derivada)
+    _, x = _grade(tamanho)
+    return mascara * 8.0 / np.sum(mascara * x)
+
+
+def mascara_laplaciana(tamanho: int) -> np.ndarray:
+    """Laplaciano n×n com centro negativo; soma dos coeficientes igual a zero.
+
+    n=3 usa a máscara de 4 vizinhos [[0,1,0],[1,-4,1],[0,1,0]]. Para n>3 usa
+    d²/dx² ⊗ suavização + suavização ⊗ d²/dy² (binomiais), reescalada para ter a mesma
+    resposta da 3×3 em f(x, y) = x² + y².
+    """
+    if tamanho == 3:
+        return np.array([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]])
+    segunda = np.convolve(_binomial(tamanho - 2), [1.0, -2.0, 1.0])
+    suave = _binomial(tamanho)
+    mascara = np.outer(suave, segunda) + np.outer(segunda, suave)
+    y, x = _grade(tamanho)
+    return mascara * 4.0 / np.sum(mascara * (x**2 + y**2))
+
+
+def _correlacao(data: np.ndarray, mascara: np.ndarray) -> np.ndarray:
+    return ndimage.correlate(data.astype(np.float64), mascara, mode="reflect")
 
 
 def _canais(image: np.ndarray, funcao) -> np.ndarray:
@@ -54,12 +117,16 @@ def limiarizacao(image: np.ndarray, k: int) -> np.ndarray:
     return np.where(escala_de_cinza(image) >= k, 255, 0).astype(np.uint8)
 
 
+GANHO_LOG_PADRAO = 255.0 / np.log(256.0)
+
+
 def logaritmica(image: np.ndarray, ganho: float) -> np.ndarray:
-    normalizado = image.astype(np.float64) / 255.0
-    return _u8(255 * ganho * np.log1p(normalizado) / np.log(2.0))
+    """s = c · ln(1 + r), com r em [0, 255]; c = 255/ln(256) leva 255 em 255."""
+    return _u8(ganho * np.log1p(image.astype(np.float64)))
 
 
 def lei_de_potencia(image: np.ndarray, ganho: float, gamma: float) -> np.ndarray:
+    """s = c · r^γ, com r normalizado para [0, 1] e reescalado para [0, 255]."""
     return _u8(255 * ganho * (image.astype(np.float64) / 255.0) ** gamma)
 
 
@@ -73,13 +140,8 @@ def equalizar_histograma(image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.
     if image.ndim != 2:
         raise ValueError("A equalização exige imagem em escala de cinza.")
     antes = histograma(image)
-    cdf = antes.cumsum()
-    nao_zero = cdf[cdf > 0]
-    if not len(nao_zero) or nao_zero[0] == cdf[-1]:
-        resultado = image.copy()
-    else:
-        lut = np.round((cdf - nao_zero[0]) * 255 / (cdf[-1] - nao_zero[0]))
-        resultado = _u8(lut[image])
+    cdf = antes.cumsum() / image.size
+    resultado = _u8(255 * cdf)[image]
     return resultado, antes, histograma(resultado)
 
 
@@ -91,9 +153,8 @@ def fatiamento_intensidade(image: np.ndarray, baixo: int, alto: int, preservar: 
 
 
 def media_gaussiana(image: np.ndarray, tamanho: int, sigma: float) -> np.ndarray:
-    raio = (tamanho - 1) / 2
-    truncar = raio / sigma
-    return _canais(image, lambda c: _u8(ndimage.gaussian_filter(c, sigma, mode="reflect", truncate=truncar)))
+    mascara = mascara_gaussiana(tamanho, sigma)
+    return _canais(image, lambda c: _u8(_correlacao(c, mascara)))
 
 
 def filtro_de_ordem(image: np.ndarray, tamanho: int, tipo: str) -> np.ndarray:
@@ -129,20 +190,21 @@ def mediana_adaptativa(image: np.ndarray, tamanho_max: int) -> np.ndarray:
 
 
 def mascara_de_agucamento(image: np.ndarray, tamanho: int, sigma: float, ganho: float) -> np.ndarray:
-    borrado = media_gaussiana(image, tamanho, sigma).astype(np.float64)
-    return _u8(image.astype(np.float64) + ganho * (image.astype(np.float64) - borrado))
+    mascara = mascara_gaussiana(tamanho, sigma)
+
+    def canal(data: np.ndarray) -> np.ndarray:
+        original = data.astype(np.float64)
+        return _u8(original + ganho * (original - _correlacao(data, mascara)))
+    return _canais(image, canal)
 
 
 def realce_laplaciano(image: np.ndarray, tamanho: int, ganho: float) -> tuple[np.ndarray, np.ndarray]:
-    """Realce Laplaciano; tamanho>3 faz pré-suavização na janela solicitada."""
+    """g = f − c·∇²f (centro negativo). O Laplaciano ajustado é ∇²f escalado para [0, 255]."""
+    mascara = mascara_laplaciana(tamanho)
+
     def canal(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        fonte = data.astype(float)
-        if tamanho > 3:
-            fonte = ndimage.gaussian_filter(fonte, sigma=tamanho / 6, mode="reflect")
-        lap = ndimage.laplace(fonte, mode="reflect")
-        realcada = _u8(data.astype(float) - ganho * lap)
-        visual = _u8(127.5 + lap / (np.max(np.abs(lap)) or 1) * 127.5)
-        return realcada, visual
+        lap = _correlacao(data, mascara)
+        return _u8(data.astype(np.float64) - ganho * lap), _ajuste(lap)
     if image.ndim == 2:
         return canal(image)
     pares = [canal(image[..., i]) for i in range(3)]
@@ -150,38 +212,56 @@ def realce_laplaciano(image: np.ndarray, tamanho: int, ganho: float) -> tuple[np
 
 
 def gradiente_sobel(image: np.ndarray, tamanho: int) -> np.ndarray:
-    """Magnitude de Sobel; tamanho>3 controla uma pré-suavização local."""
-    def canal(data: np.ndarray) -> np.ndarray:
-        fonte = data.astype(float)
-        if tamanho > 3:
-            fonte = ndimage.uniform_filter(fonte, size=tamanho, mode="reflect")
-        gx = ndimage.sobel(fonte, axis=1, mode="reflect")
-        gy = ndimage.sobel(fonte, axis=0, mode="reflect")
-        magnitude = np.hypot(gx, gy)
-        return _u8(magnitude / (magnitude.max() or 1) * 255)
-    return _canais(image, canal)
+    """Magnitude |∇f| = √(Gx² + Gy²), dividida pelo máximo global para exibição."""
+    magnitude = magnitude_sobel(image, tamanho)
+    return _u8(magnitude * 255.0 / (magnitude.max() or 1.0))
 
 
-def filtro_frequencia(
-    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
+def magnitude_sobel(image: np.ndarray, tamanho: int) -> np.ndarray:
+    """Magnitude do gradiente de Sobel em float64, sem ajuste de visualização."""
+    gx_mascara = mascara_sobel(tamanho)
+    return _canais(
+        image, lambda c: np.hypot(_correlacao(c, gx_mascara), _correlacao(c, gx_mascara.T))
+    )
+
+
+def funcao_transferencia(
+    shape: tuple[int, int], familia: str, tipo_passe: str, corte: float, ordem: int = 2
 ) -> np.ndarray:
-    linhas, colunas = image.shape[:2]
+    """H(u, v) centralizada: D(u, v) é medida a partir de (M//2, N//2), posição da
+    componente DC após o fftshift, também para dimensões ímpares."""
+    linhas, colunas = shape
     y, x = np.ogrid[:linhas, :colunas]
-    distancia = np.sqrt((y - linhas / 2) ** 2 + (x - colunas / 2) ** 2)
+    distancia = np.sqrt((y - linhas // 2) ** 2 + (x - colunas // 2) ** 2)
     if familia == "Gaussiano":
         passa_baixa = np.exp(-(distancia**2) / (2 * corte**2))
     elif familia == "Butterworth":
         passa_baixa = 1 / (1 + (distancia / corte) ** (2 * ordem))
     else:
         raise ValueError(f"Família desconhecida: {familia}")
-    transferencia = passa_baixa if tipo_passe == "Passa-baixa" else 1 - passa_baixa
+    return passa_baixa if tipo_passe == "Passa-baixa" else 1 - passa_baixa
+
+
+def filtro_frequencia_bruto(
+    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
+) -> np.ndarray:
+    """Parte real de IDFT[H · DFT(f)] em float64, sem ajuste de visualização."""
+    transferencia = funcao_transferencia(image.shape[:2], familia, tipo_passe, corte, ordem)
+
     def canal(data: np.ndarray) -> np.ndarray:
-        espectro = np.fft.fftshift(np.fft.fft2(data))
-        restaurado = np.real(np.fft.ifft2(np.fft.ifftshift(espectro * transferencia)))
-        if tipo_passe == "Passa-alta":
-            restaurado += 127.5
-        return _u8(restaurado)
+        espectro = np.fft.fftshift(np.fft.fft2(data.astype(np.float64)))
+        return np.real(np.fft.ifft2(np.fft.ifftshift(espectro * transferencia)))
     return _canais(image, canal)
+
+
+def filtro_frequencia(
+    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
+) -> np.ndarray:
+    """Passa-baixa é saturado em [0, 255]; passa-alta (média nula) é escalado para [0, 255]."""
+    resultado = filtro_frequencia_bruto(image, familia, tipo_passe, corte, ordem)
+    if tipo_passe == "Passa-alta":
+        return _ajuste(resultado)
+    return _u8(resultado)
 
 
 def ruido_gaussiano(

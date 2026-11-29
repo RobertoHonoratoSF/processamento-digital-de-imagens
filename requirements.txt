@@ -1,6 +1,5 @@
-numpy>=1.24,<3
-scipy>=1.10,<2
-Pillow>=9.4,<13
-streamlit>=1.32,<2
-matplotlib>=3.7,<4
-
+numpy==2.2.6
+scipy==1.15.3
+Pillow==12.3.0
+streamlit==1.65.0
+matplotlib==3.10.9

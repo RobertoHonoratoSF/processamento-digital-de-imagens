@@ -128,15 +128,16 @@ def test_mascara_agucamento_ganho_zero_identidade(gray):
 
 def test_laplaciano_imagem_uniforme_e_zero(gray):
     flat = np.full((16, 16), 128, dtype=np.uint8)
-    _, laplaciano = op.realce_laplaciano(flat, 3, 1.0)
-    centro = 127
-    assert np.all(np.abs(laplaciano.astype(int) - centro) <= 1)
+    for tamanho in (3, 5, 7):
+        realcada, laplaciano = op.realce_laplaciano(flat, tamanho, 1.0)
+        assert np.array_equal(realcada, flat)
+        assert laplaciano.max() == 0
 
 
 def test_sobel_imagem_uniforme_e_zero(gray):
     flat = np.full((16, 16), 200, dtype=np.uint8)
-    resultado = op.gradiente_sobel(flat, 3)
-    assert resultado.max() == 0
+    for tamanho in (3, 5, 7):
+        assert op.gradiente_sobel(flat, tamanho).max() == 0
 
 
 def test_passa_baixa_suaviza(gray):
@@ -160,3 +161,113 @@ def test_ruido_pimenta_sem_novos_brancos(gray):
     resultado = op.ruido_impulsivo(gray, "Pimenta", 0.1, 0.5, semente=1)
     novos_brancos = (resultado == 255) & (gray != 255)
     assert not novos_brancos.any()
+
+
+# --- Testes de correção matemática ---
+
+def test_limiarizacao_valores_vizinhos_ao_limiar():
+    imagem = np.array([[99, 100, 101]], dtype=np.uint8)
+    assert op.limiarizacao(imagem, 100).tolist() == [[0, 255, 255]]
+
+
+def test_logaritmica_formula():
+    imagem = np.array([[0, 1, 100, 255]], dtype=np.uint8)
+    esperado = np.rint(np.clip(30 * np.log1p(imagem.astype(float)), 0, 255))
+    assert np.array_equal(op.logaritmica(imagem, 30), esperado)
+    extremos = op.logaritmica(np.array([[0, 255]], dtype=np.uint8), op.GANHO_LOG_PADRAO)
+    assert extremos.tolist() == [[0, 255]]
+
+
+def test_potencia_identidade_e_formula(gray):
+    assert np.array_equal(op.lei_de_potencia(gray, 1, 1), gray)
+    imagem = np.array([[0, 51, 255]], dtype=np.uint8)
+    assert op.lei_de_potencia(imagem, 1, 2).tolist() == [[0, 10, 255]]
+
+
+def test_equalizacao_classica():
+    imagem = np.array([[0, 0, 1, 2]], dtype=np.uint8)
+    resultado, _, depois = op.equalizar_histograma(imagem)
+    # s(k) = round(255 · CDF(k)): CDF = 0,5; 0,75; 1
+    assert resultado.tolist() == [[128, 128, 191, 255]]
+    assert depois[[128, 191, 255]].tolist() == [2, 1, 1]
+
+
+def test_fatiamento_inclui_extremos():
+    imagem = np.array([[49, 50, 100, 150, 151]], dtype=np.uint8)
+    assert op.fatiamento_intensidade(imagem, 50, 150, True).tolist() == [[49, 255, 255, 255, 151]]
+    assert op.fatiamento_intensidade(imagem, 50, 150, False).tolist() == [[0, 255, 255, 255, 0]]
+
+
+def test_filtros_de_ordem_valores_conhecidos():
+    imagem = np.full((3, 3), 10, dtype=np.uint8)
+    imagem[1, 1] = 200
+    imagem[0, 0] = 0
+    assert op.filtro_de_ordem(imagem, 3, "Mediana")[1, 1] == 10
+    assert op.filtro_de_ordem(imagem, 3, "Mínimo")[1, 1] == 0
+    assert op.filtro_de_ordem(imagem, 3, "Máximo")[1, 1] == 200
+
+
+@pytest.mark.parametrize("tamanho", [3, 5, 7])
+def test_mascara_gaussiana(tamanho):
+    mascara = op.mascara_gaussiana(tamanho, 1.5)
+    assert mascara.shape == (tamanho, tamanho)
+    assert np.isclose(mascara.sum(), 1)
+    assert np.allclose(mascara, mascara.T) and np.allclose(mascara, mascara[::-1, ::-1])
+    flat = np.full((9, 9), 77, dtype=np.uint8)
+    assert np.array_equal(op.media_gaussiana(flat, tamanho, 1.5), flat)
+
+
+@pytest.mark.parametrize("tamanho", [3, 5, 7, 9])
+def test_mascaras_diferenciais_respeitam_janela(tamanho):
+    sobel = op.mascara_sobel(tamanho)
+    laplaciana = op.mascara_laplaciana(tamanho)
+    assert sobel.shape == laplaciana.shape == (tamanho, tamanho)
+    assert np.isclose(sobel.sum(), 0) and np.isclose(laplaciana.sum(), 0)
+    assert laplaciana[tamanho // 2, tamanho // 2] < 0
+    assert np.abs(sobel[[0, -1]]).sum() > 0 and np.abs(laplaciana[[0, -1]]).sum() > 0
+
+
+def test_mascaras_3x3_classicas():
+    assert op.mascara_sobel(3).tolist() == [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]
+    assert op.mascara_laplaciana(3).tolist() == [[0, 1, 0], [1, -4, 1], [0, 1, 0]]
+
+
+def test_sobel_rampa():
+    rampa = np.tile(np.arange(0, 100, 10, dtype=np.uint8), (10, 1))
+    for tamanho in (3, 5):
+        magnitude = op.magnitude_sobel(rampa, tamanho)
+        miolo = magnitude[tamanho:-tamanho, tamanho:-tamanho]
+        assert np.allclose(miolo, 80)
+
+
+def test_laplaciano_ajustado_escala_completa(gray):
+    imagem = np.zeros((9, 9), dtype=np.uint8)
+    imagem[4, 4] = 100
+    realcada, ajustado = op.realce_laplaciano(imagem, 3, 1.0)
+    assert realcada[4, 4] == 255 and realcada[3, 4] == 0
+    assert ajustado.min() == 0 and ajustado.max() == 255
+    assert ajustado[4, 4] == 0
+
+
+@pytest.mark.parametrize("shape", [(8, 8), (5, 5), (7, 10), (9, 4)])
+@pytest.mark.parametrize("familia", ["Gaussiano", "Butterworth"])
+def test_frequencia_componente_dc(shape, familia):
+    passa_baixa = op.funcao_transferencia(shape, familia, "Passa-baixa", 3, 2)
+    assert passa_baixa[shape[0] // 2, shape[1] // 2] == 1
+    flat = np.full(shape, 90, dtype=np.uint8)
+    baixa = op.filtro_frequencia_bruto(flat, familia, "Passa-baixa", 3, 2)
+    alta = op.filtro_frequencia_bruto(flat, familia, "Passa-alta", 3, 2)
+    assert np.allclose(baixa, 90)
+    assert np.allclose(alta, 0, atol=1e-9)
+    assert np.array_equal(op.filtro_frequencia(flat, familia, "Passa-baixa", 3, 2), flat)
+
+
+def test_passa_alta_remove_media(gray):
+    alta = op.filtro_frequencia_bruto(gray, "Butterworth", "Passa-alta", 2, 3)
+    assert abs(alta.mean()) < 1e-9
+
+
+def test_ruido_impulsivo_reproduzivel(gray):
+    primeiro = op.ruido_impulsivo(gray, "Sal e pimenta", 0.2, 0.5, semente=3)
+    segundo = op.ruido_impulsivo(gray, "Sal e pimenta", 0.2, 0.5, semente=3)
+    assert np.array_equal(primeiro, segundo)

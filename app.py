@@ -63,11 +63,13 @@ elif operation == "Limiarização":
     k = st.sidebar.slider("Limiar k", 0, 255, 127)
     outputs = {"Limiarizada": op.limiarizacao(image, k)}
 elif operation == "Transformação logarítmica":
-    gain = st.sidebar.slider("Ganho c", 0.1, 3.0, 1.0, 0.1)
+    gain = st.sidebar.number_input("Ganho c", 0.0, value=float(op.GANHO_LOG_PADRAO), format="%.4f",
+                                   help="s = c·ln(1 + r), r ∈ [0, 255]. c = 255/ln 256 leva 255 em 255.")
     outputs = {"Logarítmica": op.logaritmica(image, gain)}
 elif operation == "Transformação de potência":
-    gain = st.sidebar.slider("Ganho c", 0.1, 3.0, 1.0, 0.1)
-    gamma = st.sidebar.slider("Gama γ", 0.1, 5.0, 1.0, 0.1)
+    gain = st.sidebar.number_input("Ganho c", 0.0, value=1.0, step=0.1, format="%.4f",
+                                   help="s = 255·c·(r/255)^γ")
+    gamma = st.sidebar.number_input("Gama γ", 0.0, value=1.0, step=0.1, format="%.4f")
     outputs = {"Potência": op.lei_de_potencia(image, gain, gamma)}
 elif operation == "Equalização de histograma":
     result, before, after = op.equalizar_histograma(image)
@@ -79,7 +81,7 @@ elif operation == "Fatiamento por intensidade":
     outputs = {"Fatiamento": op.fatiamento_intensidade(image, low, high, preserve)}
 elif operation == "Média gaussiana":
     size = odd_window()
-    sigma = st.sidebar.slider("Desvio padrão σ", 0.1, 10.0, 1.0, 0.1)
+    sigma = st.sidebar.number_input("Desvio padrão σ", 0.01, value=1.0, step=0.1, format="%.4f")
     outputs = {"Suavizada": op.media_gaussiana(image, size, sigma)}
 elif operation == "Filtro de ordem":
     kind = st.sidebar.selectbox("Tipo", ["Mediana", "Mínimo", "Máximo"])
@@ -90,12 +92,14 @@ elif operation == "Mediana adaptativa":
     outputs = {"Mediana adaptativa": op.mediana_adaptativa(image, size)}
 elif operation == "Máscara de aguçamento":
     size = odd_window()
-    sigma = st.sidebar.slider("Desvio padrão da máscara", 0.1, 10.0, 1.0, 0.1)
-    gain = st.sidebar.slider("Ganho", 0.0, 5.0, 1.0, 0.1)
+    sigma = st.sidebar.number_input("Desvio padrão σ da suavização", 0.01, value=1.0, step=0.1, format="%.4f")
+    gain = st.sidebar.number_input("Ganho k", 0.0, value=1.0, step=0.1, format="%.4f",
+                                   help="g = f + k·(f − f_suavizada)")
     outputs = {"Aguçada": op.mascara_de_agucamento(image, size, sigma, gain)}
 elif operation == "Realce por Laplaciano":
     size = odd_window()
-    gain = st.sidebar.slider("Ganho", 0.0, 5.0, 1.0, 0.1)
+    gain = st.sidebar.number_input("Ganho c", 0.0, value=1.0, step=0.1, format="%.4f",
+                                   help="g = f − c·∇²f (máscara com centro negativo)")
     enhanced, laplacian = op.realce_laplaciano(image, size, gain)
     outputs = {"Realçada": enhanced, "Laplaciano ajustado": laplacian}
 elif operation == "Gradiente de Sobel":
@@ -104,13 +108,13 @@ elif operation == "Gradiente de Sobel":
 elif operation == "Filtro em frequência":
     family = st.sidebar.selectbox("Família", ["Gaussiano", "Butterworth"])
     pass_type = st.sidebar.selectbox("Tipo", ["Passa-baixa", "Passa-alta"])
-    max_cutoff = max(1.0, np.hypot(*image.shape[:2]) / 2)
-    cutoff = st.sidebar.slider("Frequência de corte", 1.0, float(max_cutoff), min(30.0, float(max_cutoff)))
-    order = st.sidebar.slider("Ordem", 1, 10, 2, disabled=family != "Butterworth")
-    outputs = {f"{pass_type} {family}": op.filtro_frequencia(image, family, pass_type, cutoff, order)}
+    cutoff = st.sidebar.number_input("Frequência de corte D₀", 0.01, value=30.0, step=1.0, format="%.2f",
+                                     help="Distância, em pixels, ao centro do espectro centralizado.")
+    order = st.sidebar.number_input("Ordem n", 1, value=2, step=1, disabled=family != "Butterworth")
+    outputs = {f"{pass_type} {family}": op.filtro_frequencia(image, family, pass_type, cutoff, int(order))}
 elif operation == "Ruído gaussiano":
-    mean = st.sidebar.slider("Média da distribuição", -100.0, 100.0, 0.0, 1.0)
-    sigma = st.sidebar.slider("Intensidade (desvio padrão)", 0.0, 100.0, 20.0, 1.0)
+    mean = st.sidebar.number_input("Média μ", value=0.0, step=1.0)
+    sigma = st.sidebar.number_input("Intensidade (desvio padrão σ)", 0.0, value=20.0, step=1.0)
     seed = st.sidebar.number_input("Semente", 0, 999999, 42)
     outputs = {"Com ruído gaussiano": op.ruido_gaussiano(image, mean, sigma, int(seed))}
 elif operation == "Ruído impulsivo":
@@ -124,15 +128,15 @@ elif operation == "Ruído impulsivo":
 columns = st.columns(min(4, len(outputs) + 1))
 with columns[0]:
     st.subheader("Original")
-    st.image(image, clamp=True, use_container_width=True)
+    st.image(image, clamp=True, width="stretch")
 for index, (name, result) in enumerate(outputs.items(), start=1):
     with columns[index % len(columns)]:
         st.subheader(name)
-        st.image(result, clamp=True, use_container_width=True)
+        st.image(result, clamp=True, width="stretch")
         st.download_button(
             f"Baixar {name}.png", to_png_bytes(result),
             file_name=f"{name.lower().replace(' ', '_')}.png", mime="image/png",
-            key=f"download-{index}", use_container_width=True,
+            key=f"download-{index}", width="stretch",
         )
 
 if histograms:
@@ -149,6 +153,7 @@ with st.expander("Sobre a operação"):
     st.write(
         "Todas as operações partem sempre da imagem original carregada. "
         "Filtros espaciais usam extensão refletida nas bordas; filtros em frequência "
-        "usam a transformada 2-D por canal."
+        "usam a transformada 2-D por canal. Passa-alta e Laplaciano ajustado são "
+        "escalados para [0, 255] (mínimo → 0, máximo → 255) para exibição."
     )
 
