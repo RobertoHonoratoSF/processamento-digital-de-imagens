@@ -255,19 +255,61 @@ def test_frequencia_componente_dc(shape, familia):
     passa_baixa = op.funcao_transferencia(shape, familia, "Passa-baixa", 3, 2)
     assert passa_baixa[shape[0] // 2, shape[1] // 2] == 1
     flat = np.full(shape, 90, dtype=np.uint8)
-    baixa = op.filtro_frequencia_bruto(flat, familia, "Passa-baixa", 3, 2)
-    alta = op.filtro_frequencia_bruto(flat, familia, "Passa-alta", 3, 2)
+    baixa = op.filtro_frequencia_bruto(flat, familia, "Passa-baixa", 3, 2, preenchimento=False)
+    alta = op.filtro_frequencia_bruto(flat, familia, "Passa-alta", 3, 2, preenchimento=False)
     assert np.allclose(baixa, 90)
     assert np.allclose(alta, 0, atol=1e-9)
-    assert np.array_equal(op.filtro_frequencia(flat, familia, "Passa-baixa", 3, 2), flat)
+    assert np.array_equal(
+        op.filtro_frequencia(flat, familia, "Passa-baixa", 3, 2, preenchimento=False), flat
+    )
 
 
 def test_passa_alta_remove_media(gray):
-    alta = op.filtro_frequencia_bruto(gray, "Butterworth", "Passa-alta", 2, 3)
+    alta = op.filtro_frequencia_bruto(gray, "Butterworth", "Passa-alta", 2, 3, preenchimento=False)
     assert abs(alta.mean()) < 1e-9
+
+
+@pytest.mark.parametrize("shape", [(8, 8), (7, 10)])
+def test_preenchimento_mantem_dimensao_e_evita_wraparound(shape):
+    # Linha brilhante só na borda superior: sem preenchimento ela "vaza" para a
+    # borda inferior (convolução circular); com preenchimento isso não ocorre.
+    imagem = np.zeros(shape, dtype=np.uint8)
+    imagem[0, :] = 255
+    com = op.filtro_frequencia_bruto(imagem, "Gaussiano", "Passa-baixa", 2)
+    sem = op.filtro_frequencia_bruto(imagem, "Gaussiano", "Passa-baixa", 2, preenchimento=False)
+    assert com.shape == shape
+    assert com[-1].mean() < sem[-1].mean()
+    assert abs(com[-1].mean()) < 1.0
+
+
+def test_hsv_formulas_dos_slides():
+    pixels = np.array([[[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 128, 128]]], np.uint8)
+    hsv = op.decomposicao_hsv(pixels)
+    # Vermelho θ=0°, verde 120°, azul 240° → H = 0, 85, 170 em [0, 255]
+    assert hsv["H"][0, :3].tolist() == [0, 85, 170]
+    # Cores puras: S = 1 − 3·0/1 = 1; V = 1/3
+    assert hsv["S"][0, :3].tolist() == [255, 255, 255]
+    assert hsv["V"][0, :3].tolist() == [85, 85, 85]
+    # Cinza: S = 0 e V = média dos canais
+    assert hsv["S"][0, 3] == 0 and hsv["V"][0, 3] == 128
 
 
 def test_ruido_impulsivo_reproduzivel(gray):
     primeiro = op.ruido_impulsivo(gray, "Sal e pimenta", 0.2, 0.5, semente=3)
     segundo = op.ruido_impulsivo(gray, "Sal e pimenta", 0.2, 0.5, semente=3)
     assert np.array_equal(primeiro, segundo)
+
+
+def test_laplaciano_com_diagonais():
+    mascara = op.mascara_laplaciana(3, diagonais=True)
+    assert mascara.tolist() == [[1, 1, 1], [1, -8, 1], [1, 1, 1]]
+    flat = np.full((6, 6), 50, dtype=np.uint8)
+    realcada, _ = op.realce_laplaciano(flat, 3, 1.0, diagonais=True)
+    assert np.array_equal(realcada, flat)
+
+
+def test_sobel_magnitude_aproximada(gray):
+    exata = op.magnitude_sobel(gray, 3)
+    aproximada = op.magnitude_sobel(gray, 3, aproximada=True)
+    assert np.all(aproximada >= exata - 1e-9)
+    assert np.all(aproximada <= np.sqrt(2) * exata + 1e-9)

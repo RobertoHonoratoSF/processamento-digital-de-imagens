@@ -53,13 +53,16 @@ def mascara_sobel(tamanho: int) -> np.ndarray:
     return mascara * 8.0 / np.sum(mascara * x)
 
 
-def mascara_laplaciana(tamanho: int) -> np.ndarray:
+def mascara_laplaciana(tamanho: int, diagonais: bool = False) -> np.ndarray:
     """Laplaciano n×n com centro negativo; soma dos coeficientes igual a zero.
 
     n=3 usa a máscara de 4 vizinhos [[0,1,0],[1,-4,1],[0,1,0]]. Para n>3 usa
     d²/dx² ⊗ suavização + suavização ⊗ d²/dy² (binomiais), reescalada para ter a mesma
     resposta da 3×3 em f(x, y) = x² + y².
     """
+    if tamanho == 3 and diagonais:
+        # "Laplacianos diagonais" dos slides: isotrópica para rotações de 45°.
+        return np.array([[1.0, 1.0, 1.0], [1.0, -8.0, 1.0], [1.0, 1.0, 1.0]])
     if tamanho == 3:
         return np.array([[0.0, 1.0, 0.0], [1.0, -4.0, 1.0], [0.0, 1.0, 0.0]])
     segunda = np.convolve(_binomial(tamanho - 2), [1.0, -2.0, 1.0])
@@ -96,21 +99,26 @@ def decomposicao_rgb(image: np.ndarray) -> dict[str, np.ndarray]:
 def decomposicao_hsv(image: np.ndarray) -> dict[str, np.ndarray]:
     if image.ndim != 3:
         raise ValueError("A decomposição HSV exige uma imagem colorida.")
+    """Fórmulas dos slides da disciplina (RGB normalizado para [0, 1]):
+
+    θ = arccos(0,5[(R−G) + (R−B)] / (√((R−G)² + (R−B)(G−B)) + ε)), em graus;
+    H = θ/360 se B ≤ G, senão (360 − θ)/360;
+    S = 1 − 3·min(R, G, B)/(R + G + B) se V > 0, senão 0;
+    V = (R + G + B)/3.
+    """
     rgb = image.astype(np.float64) / 255.0
-    maximum = rgb.max(axis=2)
-    minimum = rgb.min(axis=2)
-    delta = maximum - minimum
-    hue = np.zeros_like(maximum)
-    mask = delta > 0
-    red = mask & (maximum == rgb[..., 0])
-    green = mask & (maximum == rgb[..., 1])
-    blue = mask & (maximum == rgb[..., 2])
-    hue[red] = ((rgb[..., 1][red] - rgb[..., 2][red]) / delta[red]) % 6
-    hue[green] = (rgb[..., 2][green] - rgb[..., 0][green]) / delta[green] + 2
-    hue[blue] = (rgb[..., 0][blue] - rgb[..., 1][blue]) / delta[blue] + 4
-    hue /= 6.0
-    saturation = np.divide(delta, maximum, out=np.zeros_like(delta), where=maximum > 0)
-    return {"H": _u8(hue * 255), "S": _u8(saturation * 255), "V": _u8(maximum * 255)}
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    eps = 1e-10
+    numerador = 0.5 * ((r - g) + (r - b))
+    denominador = np.sqrt((r - g) ** 2 + (r - b) * (g - b)) + eps
+    theta = np.degrees(np.arccos(np.clip(numerador / denominador, -1.0, 1.0)))
+    hue = np.where(b <= g, theta, 360.0 - theta) / 360.0
+    soma = r + g + b
+    value = soma / 3.0
+    saturation = np.zeros_like(value)
+    positivo = value > 0
+    saturation[positivo] = 1.0 - 3.0 * rgb.min(axis=2)[positivo] / soma[positivo]
+    return {"H": _u8(hue * 255), "S": _u8(saturation * 255), "V": _u8(value * 255)}
 
 
 def limiarizacao(image: np.ndarray, k: int) -> np.ndarray:
@@ -198,9 +206,11 @@ def mascara_de_agucamento(image: np.ndarray, tamanho: int, sigma: float, ganho: 
     return _canais(image, canal)
 
 
-def realce_laplaciano(image: np.ndarray, tamanho: int, ganho: float) -> tuple[np.ndarray, np.ndarray]:
+def realce_laplaciano(
+    image: np.ndarray, tamanho: int, ganho: float, diagonais: bool = False
+) -> tuple[np.ndarray, np.ndarray]:
     """g = f − c·∇²f (centro negativo). O Laplaciano ajustado é ∇²f escalado para [0, 255]."""
-    mascara = mascara_laplaciana(tamanho)
+    mascara = mascara_laplaciana(tamanho, diagonais)
 
     def canal(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         lap = _correlacao(data, mascara)
@@ -211,18 +221,23 @@ def realce_laplaciano(image: np.ndarray, tamanho: int, ganho: float) -> tuple[np
     return np.stack([p[0] for p in pares], -1), np.stack([p[1] for p in pares], -1)
 
 
-def gradiente_sobel(image: np.ndarray, tamanho: int) -> np.ndarray:
-    """Magnitude |∇f| = √(Gx² + Gy²), dividida pelo máximo global para exibição."""
-    magnitude = magnitude_sobel(image, tamanho)
+def gradiente_sobel(image: np.ndarray, tamanho: int, aproximada: bool = False) -> np.ndarray:
+    """Magnitude |∇f| = √(Gx² + Gy²) (ou |Gx| + |Gy|), dividida pelo máximo global."""
+    magnitude = magnitude_sobel(image, tamanho, aproximada)
     return _u8(magnitude * 255.0 / (magnitude.max() or 1.0))
 
 
-def magnitude_sobel(image: np.ndarray, tamanho: int) -> np.ndarray:
-    """Magnitude do gradiente de Sobel em float64, sem ajuste de visualização."""
+def magnitude_sobel(image: np.ndarray, tamanho: int, aproximada: bool = False) -> np.ndarray:
+    """Magnitude do gradiente de Sobel em float64, sem ajuste de visualização.
+
+    aproximada=True usa M ≈ |gx| + |gy| (eq. 91 dos slides) em vez de √(gx² + gy²).
+    """
     gx_mascara = mascara_sobel(tamanho)
-    return _canais(
-        image, lambda c: np.hypot(_correlacao(c, gx_mascara), _correlacao(c, gx_mascara.T))
-    )
+
+    def canal(c: np.ndarray) -> np.ndarray:
+        gx, gy = _correlacao(c, gx_mascara), _correlacao(c, gx_mascara.T)
+        return np.abs(gx) + np.abs(gy) if aproximada else np.hypot(gx, gy)
+    return _canais(image, canal)
 
 
 def funcao_transferencia(
@@ -243,22 +258,41 @@ def funcao_transferencia(
 
 
 def filtro_frequencia_bruto(
-    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
+    image: np.ndarray,
+    familia: str,
+    tipo_passe: str,
+    corte: float,
+    ordem: int = 2,
+    preenchimento: bool = True,
 ) -> np.ndarray:
-    """Parte real de IDFT[H · DFT(f)] em float64, sem ajuste de visualização."""
-    transferencia = funcao_transferencia(image.shape[:2], familia, tipo_passe, corte, ordem)
+    """Parte real de IDFT[H · DFT(f)] em float64, sem ajuste de visualização.
+
+    Com preenchimento, segue o procedimento dos slides: f é preenchida com zeros até
+    P × Q = 2M × 2N (evita o erro de wraparound), H tem dimensões P × Q centrada em
+    (P/2, Q/2) e o resultado é a região M × N do quadrante superior esquerdo.
+    O fftshift equivale a multiplicar por (−1)^(x+y), pois P e Q são pares.
+    """
+    linhas, colunas = image.shape[:2]
+    forma = (2 * linhas, 2 * colunas) if preenchimento else (linhas, colunas)
+    transferencia = funcao_transferencia(forma, familia, tipo_passe, corte, ordem)
 
     def canal(data: np.ndarray) -> np.ndarray:
-        espectro = np.fft.fftshift(np.fft.fft2(data.astype(np.float64)))
-        return np.real(np.fft.ifft2(np.fft.ifftshift(espectro * transferencia)))
+        espectro = np.fft.fftshift(np.fft.fft2(data.astype(np.float64), s=forma))
+        filtrada = np.real(np.fft.ifft2(np.fft.ifftshift(espectro * transferencia)))
+        return filtrada[:linhas, :colunas]
     return _canais(image, canal)
 
 
 def filtro_frequencia(
-    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
+    image: np.ndarray,
+    familia: str,
+    tipo_passe: str,
+    corte: float,
+    ordem: int = 2,
+    preenchimento: bool = True,
 ) -> np.ndarray:
     """Passa-baixa é saturado em [0, 255]; passa-alta (média nula) é escalado para [0, 255]."""
-    resultado = filtro_frequencia_bruto(image, familia, tipo_passe, corte, ordem)
+    resultado = filtro_frequencia_bruto(image, familia, tipo_passe, corte, ordem, preenchimento)
     if tipo_passe == "Passa-alta":
         return _ajuste(resultado)
     return _u8(resultado)

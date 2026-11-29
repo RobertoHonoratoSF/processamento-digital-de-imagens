@@ -100,18 +100,24 @@ elif operation == "Realce por Laplaciano":
     size = odd_window()
     gain = st.sidebar.number_input("Ganho c", 0.0, value=1.0, step=0.1, format="%.4f",
                                    help="g = f − c·∇²f (máscara com centro negativo)")
-    enhanced, laplacian = op.realce_laplaciano(image, size, gain)
+    diagonals = st.sidebar.checkbox("Incluir diagonais (centro −8)", value=False, disabled=size != 3,
+                                    help="Só para 3×3. Janelas maiores já consideram as diagonais.")
+    enhanced, laplacian = op.realce_laplaciano(image, size, gain, diagonals and size == 3)
     outputs = {"Realçada": enhanced, "Laplaciano ajustado": laplacian}
 elif operation == "Gradiente de Sobel":
     size = odd_window()
-    outputs = {"Magnitude do gradiente": op.gradiente_sobel(image, size)}
+    magnitude = st.sidebar.radio("Magnitude", ["√(gx² + gy²)", "|gx| + |gy|"])
+    outputs = {"Magnitude do gradiente": op.gradiente_sobel(image, size, magnitude == "|gx| + |gy|")}
 elif operation == "Filtro em frequência":
     family = st.sidebar.selectbox("Família", ["Gaussiano", "Butterworth"])
     pass_type = st.sidebar.selectbox("Tipo", ["Passa-baixa", "Passa-alta"])
     cutoff = st.sidebar.number_input("Frequência de corte D₀", 0.01, value=30.0, step=1.0, format="%.2f",
                                      help="Distância, em pixels, ao centro do espectro centralizado.")
     order = st.sidebar.number_input("Ordem n", 1, value=2, step=1, disabled=family != "Butterworth")
-    outputs = {f"{pass_type} {family}": op.filtro_frequencia(image, family, pass_type, cutoff, int(order))}
+    padding = st.sidebar.checkbox("Preenchimento com zeros (P = 2M, Q = 2N)", value=True,
+                                  help="Evita o erro de wraparound. D₀ é medida no espectro P × Q.")
+    outputs = {f"{pass_type} {family}": op.filtro_frequencia(
+        image, family, pass_type, cutoff, int(order), padding)}
 elif operation == "Ruído gaussiano":
     mean = st.sidebar.number_input("Média μ", value=0.0, step=1.0)
     sigma = st.sidebar.number_input("Intensidade (desvio padrão σ)", 0.0, value=20.0, step=1.0)

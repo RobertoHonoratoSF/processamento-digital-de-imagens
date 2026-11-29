@@ -38,6 +38,9 @@ enunciado.
 
 ## Decisões matemáticas
 
+- **HSV:** fórmulas dos slides, com RGB em [0, 1]: θ = arccos(0,5[(R−G)+(R−B)] /
+  (√((R−G)² + (R−B)(G−B)) + ε)); H = θ/360 se B ≤ G, senão (360−θ)/360; S = 1 − 3·min/(R+G+B);
+  V = (R+G+B)/3. Cada canal é exibido escalado para [0, 255].
 - **Precisão:** os cálculos são feitos em `float64`; o resultado é arredondado ao inteiro
   mais próximo e saturado em [0, 255] somente no final.
 - **Escala de cinza (limiarização e fatiamento em RGB):** Y = 0,2126R + 0,7152G + 0,0722B.
@@ -51,18 +54,21 @@ enunciado.
 - **Sobel:** máscara Gx n×n = suavização binomial (linhas) ⊗ derivada binomial (colunas);
   Gy = Gxᵀ. Para n = 3 é a máscara clássica [[−1,0,1],[−2,0,2],[−1,0,1]]; para n > 3 a
   máscara é reescalada para ter a mesma resposta da 3×3 em uma rampa. A magnitude
-  √(Gx² + Gy²) é dividida pelo máximo global (de todos os canais) para exibição.
+  √(Gx² + Gy²), ou a aproximação |Gx| + |Gy| (eq. 91 dos slides), é dividida pelo máximo global (de todos os canais) para exibição.
 - **Laplaciano:** n = 3 usa [[0,1,0],[1,−4,1],[0,1,0]]; n > 3 usa d²/dx² ⊗ suavização +
   suavização ⊗ d²/dy² (binomiais), reescalado para ter a mesma resposta da 3×3 em x² + y².
+  Para 3×3 há a opção dos “laplacianos diagonais” dos slides, [[1,1,1],[1,−8,1],[1,1,1]].
   Todas têm soma zero (resposta nula em regiões constantes) e centro negativo, logo o realce
   é g = f − c·∇²f. O **Laplaciano ajustado** é ∇²f escalado para [0, 255] (mínimo → 0,
   máximo → 255).
 - **Bordas:** filtros espaciais usam reflexão, evitando faixas artificiais de zeros.
-- **Domínio da frequência:** DFT 2-D por canal, sem padding, centralizada com `fftshift`.
-  D(u, v) é medida a partir de (M//2, N//2), posição exata da componente DC também para
-  dimensões ímpares. Gaussiano: H = exp(−D²/2D₀²); Butterworth: H = 1/(1 + (D/D₀)^2n);
-  passa-alta = 1 − passa-baixa. O resultado é a parte real da IDFT. O passa-baixa é saturado
-  em [0, 255]; o passa-alta (média nula) é escalado para [0, 255] para exibição.
+- **Domínio da frequência:** procedimento dos slides: a imagem M×N é preenchida com zeros
+  até P×Q = 2M×2N (evita o erro de wraparound), a DFT é centralizada (`fftshift`, equivalente
+  a (−1)^(x+y) para P e Q pares), H tem dimensões P×Q centrada em (P/2, Q/2) e o resultado é
+  a região M×N do quadrante superior esquerdo de Re{IDFT}. O preenchimento pode ser desligado
+  na interface para comparar. Gaussiano: H = exp(−D²/2D₀²); Butterworth: H = 1/(1 + (D/D₀)^2n);
+  passa-alta = 1 − passa-baixa. O passa-baixa é saturado em [0, 255]; o passa-alta é escalado
+  para [0, 255] para exibição.
 - **Ruído gaussiano:** “intensidade e distribuição” foi interpretado como desvio padrão e
   média; a semente também é configurável para permitir repetir a demonstração.
 - **Sal e pimenta:** cada pixel é corrompido com probabilidade igual à proporção informada
