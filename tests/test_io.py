@@ -66,3 +66,10 @@ def test_rejeita_png_corrompido():
         load_png(BytesIO(data[:40]))
     with pytest.raises(ValueError, match="PNG"):
         load_png(BytesIO(b"nao e png"))
+
+
+@pytest.mark.parametrize("corte", [0, 8, 16, 20, 26, 32])
+def test_rejeita_png_truncado(corte):
+    data = encoded("L").getvalue()[:corte]
+    with pytest.raises(ValueError):
+        load_png(BytesIO(data))

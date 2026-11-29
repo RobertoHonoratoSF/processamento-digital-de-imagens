@@ -36,14 +36,28 @@ uma imagem RGB. Limiarização e fatiamento produzem uma saída de intensidade e
 cinza. A equalização foi restringida a imagens `L`, conforme o exemplo explícito do
 enunciado.
 
+## Informações exibidas
+
+Além da original e dos resultados, a interface mostra o tempo de processamento (só o
+cálculo) e um painel **Detalhes do processamento** com estatísticas (mín., máx., média e
+desvio) de cada imagem e informações próprias da operação: percentual de pixels
+brancos/pretos (limiarização) ou dentro da faixa (fatiamento), curva s = T(r) das
+transformações, máscaras usadas (gaussiana, Laplaciano, Gx/Gy de Sobel), etapas da máscara
+de aguçamento (f̄ e f − f̄), espectros |F|, H(u, v) e |H·F| com as dimensões P×Q nos filtros em
+frequência, e contagens de pixels alterados nos ruídos. Tudo é calculado pelas mesmas funções
+de `src/pdi/operations.py` usadas no processamento.
+
 ## Decisões matemáticas
 
 - **HSV:** fórmulas dos slides, com RGB em [0, 1]: θ = arccos(0,5[(R−G)+(R−B)] /
   (√((R−G)² + (R−B)(G−B)) + ε)); H = θ/360 se B ≤ G, senão (360−θ)/360; S = 1 − 3·min/(R+G+B);
-  V = (R+G+B)/3. Cada canal é exibido escalado para [0, 255].
+  V = (R+G+B)/3. Cada canal é exibido escalado para [0, 255]. Pixels acromáticos (R = G = B)
+  têm S = 0 e matiz indefinido; a fórmula dá θ = 90°, ou seja, H = 64, valor mantido para seguir
+  os slides.
 - **Precisão:** os cálculos são feitos em `float64`; o resultado é arredondado ao inteiro
   mais próximo e saturado em [0, 255] somente no final.
-- **Escala de cinza (limiarização e fatiamento em RGB):** Y = 0,2126R + 0,7152G + 0,0722B.
+- **Escala de cinza (limiarização, fatiamento e espectros em RGB):** V = 0,299R + 0,587G +
+  0,114B (slide 110 de imagens coloridas, ITU-R BT.601).
 - **Logarítmica:** s = c·ln(1 + r), com r ∈ [0, 255]. O valor padrão c = 255/ln 256 ≈ 45,99
   leva 255 em 255.
 - **Potência:** s = 255·c·(r/255)^γ; c = 1 e γ = 1 reproduzem a imagem original.
@@ -63,12 +77,16 @@ enunciado.
   máximo → 255).
 - **Bordas:** filtros espaciais usam reflexão, evitando faixas artificiais de zeros.
 - **Domínio da frequência:** procedimento dos slides: a imagem M×N é preenchida com zeros
-  até P×Q = 2M×2N (evita o erro de wraparound), a DFT é centralizada (`fftshift`, equivalente
+  até P×Q = 2M×2N, a DFT é centralizada (`fftshift`, equivalente
   a (−1)^(x+y) para P e Q pares), H tem dimensões P×Q centrada em (P/2, Q/2) e o resultado é
-  a região M×N do quadrante superior esquerdo de Re{IDFT}. O preenchimento pode ser desligado
-  na interface para comparar. Gaussiano: H = exp(−D²/2D₀²); Butterworth: H = 1/(1 + (D/D₀)^2n);
-  passa-alta = 1 − passa-baixa. O passa-baixa é saturado em [0, 255]; o passa-alta é escalado
-  para [0, 255] para exibição.
+  a região M×N do quadrante superior esquerdo de Re{IDFT}. Como H é especificada diretamente
+  em P×Q (“alternativa 2”, slides 143–145), o preenchimento **minimiza a intensidade do erro de
+  wraparound, mas não o elimina** — em troca, não há o ringing da alternativa 1. O
+  preenchimento pode ser desligado na interface para comparar. Gaussiano: H = exp(−D²/2D₀²); Butterworth: H = 1/(1 + (D/D₀)^2n);
+  passa-alta = 1 − passa-baixa. Por padrão o resultado é saturado em [0, 255]; como o
+  passa-alta remove a componente DC, a imagem fica escura, como nos slides. A opção “escala
+  mín–máx” leva o mínimo a 0 e o máximo a 255 para mostrar os detalhes. A média da resposta
+  do passa-alta é nula na imagem P×Q completa, mas não necessariamente na região M×N recortada.
 - **Ruído gaussiano:** “intensidade e distribuição” foi interpretado como desvio padrão e
   média; a semente também é configurável para permitir repetir a demonstração.
 - **Sal e pimenta:** cada pixel é corrompido com probabilidade igual à proporção informada

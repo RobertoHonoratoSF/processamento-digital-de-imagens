@@ -85,7 +85,7 @@ def test_limiarizacao_borda(gray):
 
 def test_logaritmica_monotona_e_ganho_zero(gray):
     resultado = op.logaritmica(gray, 1.0)
-    assert np.all(np.diff(resultado.ravel()) >= 0)
+    assert np.all(np.diff(resultado.astype(np.int32).ravel()) >= 0)
     assert op.logaritmica(gray, 0.0).max() == 0
 
 
@@ -236,7 +236,9 @@ def test_sobel_rampa():
     rampa = np.tile(np.arange(0, 100, 10, dtype=np.uint8), (10, 1))
     for tamanho in (3, 5):
         magnitude = op.magnitude_sobel(rampa, tamanho)
-        miolo = magnitude[tamanho:-tamanho, tamanho:-tamanho]
+        raio = tamanho // 2
+        miolo = magnitude[raio:-raio, raio:-raio]
+        assert miolo.size > 0
         assert np.allclose(miolo, 80)
 
 
@@ -313,3 +315,47 @@ def test_sobel_magnitude_aproximada(gray):
     aproximada = op.magnitude_sobel(gray, 3, aproximada=True)
     assert np.all(aproximada >= exata - 1e-9)
     assert np.all(aproximada <= np.sqrt(2) * exata + 1e-9)
+
+
+def test_escala_de_cinza_bt601():
+    pixels = np.array([[[255, 0, 0], [0, 255, 0], [0, 0, 255], [10, 10, 10]]], np.uint8)
+    assert op.escala_de_cinza(pixels).tolist() == [[76, 150, 29, 10]]
+
+
+@pytest.mark.parametrize("nivel", [0, 1, 128, 255])
+def test_hsv_acromaticos(nivel):
+    pixel = np.full((1, 1, 3), nivel, dtype=np.uint8)
+    hsv = op.decomposicao_hsv(pixel)
+    assert hsv["S"][0, 0] == 0
+    assert hsv["V"][0, 0] == nivel
+    assert hsv["H"][0, 0] == 64  # θ = 90° pela fórmula dos slides (matiz indefinido)
+
+
+def test_passa_alta_saturado_e_normalizado(gray):
+    bruto = op.filtro_frequencia_bruto(gray, "Gaussiano", "Passa-alta", 2)
+    saturado = op.filtro_frequencia(gray, "Gaussiano", "Passa-alta", 2)
+    normalizado = op.filtro_frequencia(gray, "Gaussiano", "Passa-alta", 2, normalizar=True)
+    assert np.array_equal(saturado, np.clip(np.rint(bruto), 0, 255).astype(np.uint8))
+    assert normalizado.min() == 0 and normalizado.max() == 255
+
+
+def test_espectros_dimensoes(rgb):
+    auxiliares = op.espectros(rgb, "Butterworth", "Passa-baixa", 3, 2)
+    assert all(img.shape == (16, 16) for img in auxiliares.values())
+    filtro = auxiliares["Filtro H(u,v)"]
+    assert filtro[8, 8] == 255 and filtro.min() < 255
+    sem = op.espectros(rgb, "Gaussiano", "Passa-alta", 3, preenchimento=False)
+    assert sem["Filtro H(u,v)"].shape == (8, 8) and sem["Filtro H(u,v)"][4, 4] == 0
+
+
+def test_etapas_agucamento(gray):
+    suavizada, detalhes = op.etapas_agucamento(gray, 3, 1.0)
+    assert np.allclose(suavizada + detalhes, gray)
+    esperado = np.clip(np.rint(gray + 2.0 * detalhes), 0, 255).astype(np.uint8)
+    assert np.array_equal(op.mascara_de_agucamento(gray, 3, 1.0, 2.0), esperado)
+
+
+def test_laplaciano_bruto_consistente(gray):
+    lap = op.laplaciano(gray, 3)
+    realcada, _ = op.realce_laplaciano(gray, 3, 1.0)
+    assert np.array_equal(realcada, np.clip(np.rint(gray - lap), 0, 255).astype(np.uint8))

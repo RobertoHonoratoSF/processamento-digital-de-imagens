@@ -83,11 +83,10 @@ def _canais(image: np.ndarray, funcao) -> np.ndarray:
 
 
 def escala_de_cinza(image: np.ndarray) -> np.ndarray:
+    """V = 0,299R + 0,587G + 0,114B (slide 110 de imagens coloridas, ITU-R BT.601)."""
     if image.ndim == 2:
         return image.copy()
-    return _u8(
-        0.2126 * image[..., 0] + 0.7152 * image[..., 1] + 0.0722 * image[..., 2]
-    )
+    return _u8(0.299 * image[..., 0] + 0.587 * image[..., 1] + 0.114 * image[..., 2])
 
 
 def decomposicao_rgb(image: np.ndarray) -> dict[str, np.ndarray]:
@@ -105,6 +104,10 @@ def decomposicao_hsv(image: np.ndarray) -> dict[str, np.ndarray]:
     H = θ/360 se B ≤ G, senão (360 − θ)/360;
     S = 1 − 3·min(R, G, B)/(R + G + B) se V > 0, senão 0;
     V = (R + G + B)/3.
+
+    Pixels acromáticos (R = G = B: preto, cinza, branco) não têm matiz definido
+    (S = 0). A fórmula dos slides dá θ = arccos(0) = 90° nesse caso, ou seja,
+    H = 0,25 (64 na imagem de 8 bits); o valor é mantido para seguir o material.
     """
     rgb = image.astype(np.float64) / 255.0
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -197,28 +200,34 @@ def mediana_adaptativa(image: np.ndarray, tamanho_max: int) -> np.ndarray:
     return _canais(image, canal)
 
 
-def mascara_de_agucamento(image: np.ndarray, tamanho: int, sigma: float, ganho: float) -> np.ndarray:
+def etapas_agucamento(
+    image: np.ndarray, tamanho: int, sigma: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """f̄ (suavizada) e g_m = f − f̄ (máscara de nitidez), em float64."""
     mascara = mascara_gaussiana(tamanho, sigma)
+    suavizada = _canais(image, lambda c: _correlacao(c, mascara))
+    return suavizada, image.astype(np.float64) - suavizada
 
-    def canal(data: np.ndarray) -> np.ndarray:
-        original = data.astype(np.float64)
-        return _u8(original + ganho * (original - _correlacao(data, mascara)))
-    return _canais(image, canal)
+
+def mascara_de_agucamento(image: np.ndarray, tamanho: int, sigma: float, ganho: float) -> np.ndarray:
+    """g = f + k·g_m, com g_m = f − f̄ (slides 163–164)."""
+    _, detalhes = etapas_agucamento(image, tamanho, sigma)
+    return _u8(image.astype(np.float64) + ganho * detalhes)
 
 
 def realce_laplaciano(
     image: np.ndarray, tamanho: int, ganho: float, diagonais: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
     """g = f − c·∇²f (centro negativo). O Laplaciano ajustado é ∇²f escalado para [0, 255]."""
-    mascara = mascara_laplaciana(tamanho, diagonais)
+    lap = laplaciano(image, tamanho, diagonais)
+    realcada = _u8(image.astype(np.float64) - ganho * lap)
+    return realcada, _canais(lap, _ajuste)
 
-    def canal(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        lap = _correlacao(data, mascara)
-        return _u8(data.astype(np.float64) - ganho * lap), _ajuste(lap)
-    if image.ndim == 2:
-        return canal(image)
-    pares = [canal(image[..., i]) for i in range(3)]
-    return np.stack([p[0] for p in pares], -1), np.stack([p[1] for p in pares], -1)
+
+def laplaciano(image: np.ndarray, tamanho: int, diagonais: bool = False) -> np.ndarray:
+    """∇²f em float64, por canal, sem ajuste de visualização."""
+    mascara = mascara_laplaciana(tamanho, diagonais)
+    return _canais(image, lambda c: _correlacao(c, mascara))
 
 
 def gradiente_sobel(image: np.ndarray, tamanho: int, aproximada: bool = False) -> np.ndarray:
@@ -257,6 +266,11 @@ def funcao_transferencia(
     return passa_baixa if tipo_passe == "Passa-baixa" else 1 - passa_baixa
 
 
+def dimensoes_preenchidas(shape: tuple[int, ...], preenchimento: bool = True) -> tuple[int, int]:
+    linhas, colunas = shape[:2]
+    return (2 * linhas, 2 * colunas) if preenchimento else (linhas, colunas)
+
+
 def filtro_frequencia_bruto(
     image: np.ndarray,
     familia: str,
@@ -267,13 +281,15 @@ def filtro_frequencia_bruto(
 ) -> np.ndarray:
     """Parte real de IDFT[H · DFT(f)] em float64, sem ajuste de visualização.
 
-    Com preenchimento, segue o procedimento dos slides: f é preenchida com zeros até
-    P × Q = 2M × 2N (evita o erro de wraparound), H tem dimensões P × Q centrada em
-    (P/2, Q/2) e o resultado é a região M × N do quadrante superior esquerdo.
+    Com preenchimento, segue o procedimento dos slides (p. 149–150): f é preenchida com
+    zeros até P × Q = 2M × 2N, H é especificada diretamente com dimensões P × Q, centrada
+    em (P/2, Q/2), e o resultado é a região M × N do quadrante superior esquerdo.
+    É a "alternativa 2" dos slides (p. 143–145): o preenchimento não elimina o erro de
+    wraparound, mas minimiza a sua intensidade, sem o ringing da alternativa 1.
     O fftshift equivale a multiplicar por (−1)^(x+y), pois P e Q são pares.
     """
     linhas, colunas = image.shape[:2]
-    forma = (2 * linhas, 2 * colunas) if preenchimento else (linhas, colunas)
+    forma = dimensoes_preenchidas(image.shape, preenchimento)
     transferencia = funcao_transferencia(forma, familia, tipo_passe, corte, ordem)
 
     def canal(data: np.ndarray) -> np.ndarray:
@@ -290,12 +306,41 @@ def filtro_frequencia(
     corte: float,
     ordem: int = 2,
     preenchimento: bool = True,
+    normalizar: bool = False,
 ) -> np.ndarray:
-    """Passa-baixa é saturado em [0, 255]; passa-alta (média nula) é escalado para [0, 255]."""
+    """Resultado para exibição: saturado em [0, 255] por padrão.
+
+    No passa-alta a componente DC é removida, então a resposta oscila em torno de zero
+    e, saturada, fica escura (como nos exemplos dos slides). normalizar=True aplica
+    escala mínimo-máximo para [0, 255], útil para ver os detalhes. A média da resposta
+    é nula na imagem P × Q completa, mas não necessariamente na região M × N recortada.
+    """
     resultado = filtro_frequencia_bruto(image, familia, tipo_passe, corte, ordem, preenchimento)
-    if tipo_passe == "Passa-alta":
-        return _ajuste(resultado)
-    return _u8(resultado)
+    return _ajuste(resultado) if normalizar else _u8(resultado)
+
+
+def espectros(
+    image: np.ndarray,
+    familia: str,
+    tipo_passe: str,
+    corte: float,
+    ordem: int = 2,
+    preenchimento: bool = True,
+) -> dict[str, np.ndarray]:
+    """Imagens auxiliares para exibição, das matrizes efetivamente usadas no filtro.
+
+    Para RGB usa a escala de cinza (os três canais usam o mesmo H). Os espectros são
+    mostrados como log(1 + |F|), escalados para [0, 255]; H(u, v) ∈ [0, 1] → [0, 255].
+    """
+    cinza = escala_de_cinza(image).astype(np.float64)
+    forma = dimensoes_preenchidas(image.shape, preenchimento)
+    espectro = np.fft.fftshift(np.fft.fft2(cinza, s=forma))
+    transferencia = funcao_transferencia(forma, familia, tipo_passe, corte, ordem)
+    return {
+        "Espectro |F(u,v)|": _ajuste(np.log1p(np.abs(espectro))),
+        "Filtro H(u,v)": _u8(255 * transferencia),
+        "Espectro filtrado |H·F|": _ajuste(np.log1p(np.abs(espectro * transferencia))),
+    }
 
 
 def ruido_gaussiano(

@@ -20,6 +20,9 @@ def load_png(source) -> tuple[np.ndarray, str]:
     alguns formatos (ex.: RGB de 48 bits) ao decodificar.
     """
     data = source.read() if hasattr(source, "read") else open(source, "rb").read()
+    # Assinatura (8) + comprimento (4) + "IHDR" (4) + dados do IHDR (13) + CRC (4) = 33.
+    if len(data) < 33:
+        raise ValueError("Arquivo PNG incompleto ou corrompido.")
     if data[:8] != PNG_ASSINATURA or data[12:16] != b"IHDR":
         raise ValueError("O arquivo precisa estar no formato PNG.")
     profundidade, tipo_cor = data[24], data[25]
