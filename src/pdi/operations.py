@@ -10,13 +10,13 @@ def _u8(image: np.ndarray) -> np.ndarray:
     return np.clip(image, 0, 255).astype(np.uint8)
 
 
-def _channels(image: np.ndarray, function) -> np.ndarray:
+def _canais(image: np.ndarray, funcao) -> np.ndarray:
     if image.ndim == 2:
-        return function(image)
-    return np.stack([function(image[..., i]) for i in range(3)], axis=-1)
+        return funcao(image)
+    return np.stack([funcao(image[..., i]) for i in range(3)], axis=-1)
 
 
-def grayscale(image: np.ndarray) -> np.ndarray:
+def escala_de_cinza(image: np.ndarray) -> np.ndarray:
     if image.ndim == 2:
         return image.copy()
     return _u8(
@@ -24,13 +24,13 @@ def grayscale(image: np.ndarray) -> np.ndarray:
     )
 
 
-def decompose_rgb(image: np.ndarray) -> dict[str, np.ndarray]:
+def decomposicao_rgb(image: np.ndarray) -> dict[str, np.ndarray]:
     if image.ndim != 3:
         raise ValueError("A decomposição RGB exige uma imagem colorida.")
     return {name: image[..., i].copy() for i, name in enumerate(("R", "G", "B"))}
 
 
-def decompose_hsv(image: np.ndarray) -> dict[str, np.ndarray]:
+def decomposicao_hsv(image: np.ndarray) -> dict[str, np.ndarray]:
     if image.ndim != 3:
         raise ValueError("A decomposição HSV exige uma imagem colorida.")
     rgb = image.astype(np.float64) / 255.0
@@ -50,167 +50,167 @@ def decompose_hsv(image: np.ndarray) -> dict[str, np.ndarray]:
     return {"H": _u8(hue * 255), "S": _u8(saturation * 255), "V": _u8(maximum * 255)}
 
 
-def threshold(image: np.ndarray, k: int) -> np.ndarray:
-    return np.where(grayscale(image) >= k, 255, 0).astype(np.uint8)
+def limiarizacao(image: np.ndarray, k: int) -> np.ndarray:
+    return np.where(escala_de_cinza(image) >= k, 255, 0).astype(np.uint8)
 
 
-def logarithmic(image: np.ndarray, gain: float) -> np.ndarray:
-    normalized = image.astype(np.float64) / 255.0
-    return _u8(255 * gain * np.log1p(normalized) / np.log(2.0))
+def logaritmica(image: np.ndarray, ganho: float) -> np.ndarray:
+    normalizado = image.astype(np.float64) / 255.0
+    return _u8(255 * ganho * np.log1p(normalizado) / np.log(2.0))
 
 
-def power_law(image: np.ndarray, gain: float, gamma: float) -> np.ndarray:
-    return _u8(255 * gain * (image.astype(np.float64) / 255.0) ** gamma)
+def lei_de_potencia(image: np.ndarray, ganho: float, gamma: float) -> np.ndarray:
+    return _u8(255 * ganho * (image.astype(np.float64) / 255.0) ** gamma)
 
 
-def histogram(image: np.ndarray) -> np.ndarray:
+def histograma(image: np.ndarray) -> np.ndarray:
     if image.ndim != 2:
         raise ValueError("O histograma de intensidade exige imagem em escala de cinza.")
     return np.bincount(image.ravel(), minlength=256)
 
 
-def equalize_histogram(image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def equalizar_histograma(image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     if image.ndim != 2:
         raise ValueError("A equalização exige imagem em escala de cinza.")
-    before = histogram(image)
-    cdf = before.cumsum()
-    nonzero = cdf[cdf > 0]
-    if not len(nonzero) or nonzero[0] == cdf[-1]:
-        result = image.copy()
+    antes = histograma(image)
+    cdf = antes.cumsum()
+    nao_zero = cdf[cdf > 0]
+    if not len(nao_zero) or nao_zero[0] == cdf[-1]:
+        resultado = image.copy()
     else:
-        lut = np.round((cdf - nonzero[0]) * 255 / (cdf[-1] - nonzero[0]))
-        result = _u8(lut[image])
-    return result, before, histogram(result)
+        lut = np.round((cdf - nao_zero[0]) * 255 / (cdf[-1] - nao_zero[0]))
+        resultado = _u8(lut[image])
+    return resultado, antes, histograma(resultado)
 
 
-def intensity_slice(image: np.ndarray, low: int, high: int, preserve: bool) -> np.ndarray:
-    base = grayscale(image)
-    selected = (base >= low) & (base <= high)
-    background = base if preserve else np.zeros_like(base)
-    return np.where(selected, 255, background).astype(np.uint8)
+def fatiamento_intensidade(image: np.ndarray, baixo: int, alto: int, preservar: bool) -> np.ndarray:
+    base = escala_de_cinza(image)
+    selecionado = (base >= baixo) & (base <= alto)
+    fundo = base if preservar else np.zeros_like(base)
+    return np.where(selecionado, 255, fundo).astype(np.uint8)
 
 
-def gaussian_mean(image: np.ndarray, size: int, sigma: float) -> np.ndarray:
-    radius = (size - 1) / 2
-    truncate = radius / sigma
-    return _channels(image, lambda c: _u8(ndimage.gaussian_filter(c, sigma, mode="reflect", truncate=truncate)))
+def media_gaussiana(image: np.ndarray, tamanho: int, sigma: float) -> np.ndarray:
+    raio = (tamanho - 1) / 2
+    truncar = raio / sigma
+    return _canais(image, lambda c: _u8(ndimage.gaussian_filter(c, sigma, mode="reflect", truncate=truncar)))
 
 
-def order_filter(image: np.ndarray, size: int, kind: str) -> np.ndarray:
-    filters = {
+def filtro_de_ordem(image: np.ndarray, tamanho: int, tipo: str) -> np.ndarray:
+    filtros = {
         "Mediana": ndimage.median_filter,
         "Mínimo": ndimage.minimum_filter,
         "Máximo": ndimage.maximum_filter,
     }
-    if kind not in filters:
-        raise ValueError(f"Filtro de ordem desconhecido: {kind}")
-    return _channels(image, lambda c: _u8(filters[kind](c, size=size, mode="reflect")))
+    if tipo not in filtros:
+        raise ValueError(f"Filtro de ordem desconhecido: {tipo}")
+    return _canais(image, lambda c: _u8(filtros[tipo](c, size=tamanho, mode="reflect")))
 
 
-def adaptive_median(image: np.ndarray, max_size: int) -> np.ndarray:
-    def channel(data: np.ndarray) -> np.ndarray:
-        result = data.copy().astype(np.int32)
-        unresolved = np.ones(data.shape, dtype=bool)
-        last_med = data.astype(np.int32)
-        for size in range(3, max_size + 1, 2):
-            med = ndimage.median_filter(data, size, mode="reflect").astype(np.int32)
-            low = ndimage.minimum_filter(data, size, mode="reflect").astype(np.int32)
-            high = ndimage.maximum_filter(data, size, mode="reflect").astype(np.int32)
-            last_med = med
-            valid_median = (med > low) & (med < high) & unresolved
-            noisy_pixel = (data <= low) | (data >= high)
-            result[valid_median & noisy_pixel] = med[valid_median & noisy_pixel]
-            unresolved[valid_median] = False
-            if not unresolved.any():
+def mediana_adaptativa(image: np.ndarray, tamanho_max: int) -> np.ndarray:
+    def canal(data: np.ndarray) -> np.ndarray:
+        resultado = data.copy().astype(np.int32)
+        nao_resolvido = np.ones(data.shape, dtype=bool)
+        ultima_med = data.astype(np.int32)
+        for tamanho in range(3, tamanho_max + 1, 2):
+            med = ndimage.median_filter(data, tamanho, mode="reflect").astype(np.int32)
+            baixo = ndimage.minimum_filter(data, tamanho, mode="reflect").astype(np.int32)
+            alto = ndimage.maximum_filter(data, tamanho, mode="reflect").astype(np.int32)
+            ultima_med = med
+            mediana_valida = (med > baixo) & (med < alto) & nao_resolvido
+            pixel_ruidoso = (data <= baixo) | (data >= alto)
+            resultado[mediana_valida & pixel_ruidoso] = med[mediana_valida & pixel_ruidoso]
+            nao_resolvido[mediana_valida] = False
+            if not nao_resolvido.any():
                 break
-        result[unresolved] = last_med[unresolved]
-        return _u8(result)
-    return _channels(image, channel)
+        resultado[nao_resolvido] = ultima_med[nao_resolvido]
+        return _u8(resultado)
+    return _canais(image, canal)
 
 
-def unsharp_mask(image: np.ndarray, size: int, sigma: float, gain: float) -> np.ndarray:
-    blurred = gaussian_mean(image, size, sigma).astype(np.float64)
-    return _u8(image.astype(np.float64) + gain * (image.astype(np.float64) - blurred))
+def mascara_de_agucamento(image: np.ndarray, tamanho: int, sigma: float, ganho: float) -> np.ndarray:
+    borrado = media_gaussiana(image, tamanho, sigma).astype(np.float64)
+    return _u8(image.astype(np.float64) + ganho * (image.astype(np.float64) - borrado))
 
 
-def laplacian_enhance(image: np.ndarray, size: int, gain: float) -> tuple[np.ndarray, np.ndarray]:
-    """Realce Laplaciano; size>3 faz pré-suavização na janela solicitada."""
-    def channel(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        source = data.astype(float)
-        if size > 3:
-            source = ndimage.gaussian_filter(source, sigma=size / 6, mode="reflect")
-        lap = ndimage.laplace(source, mode="reflect")
-        enhanced = _u8(data.astype(float) - gain * lap)
+def realce_laplaciano(image: np.ndarray, tamanho: int, ganho: float) -> tuple[np.ndarray, np.ndarray]:
+    """Realce Laplaciano; tamanho>3 faz pré-suavização na janela solicitada."""
+    def canal(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        fonte = data.astype(float)
+        if tamanho > 3:
+            fonte = ndimage.gaussian_filter(fonte, sigma=tamanho / 6, mode="reflect")
+        lap = ndimage.laplace(fonte, mode="reflect")
+        realcada = _u8(data.astype(float) - ganho * lap)
         visual = _u8(127.5 + lap / (np.max(np.abs(lap)) or 1) * 127.5)
-        return enhanced, visual
+        return realcada, visual
     if image.ndim == 2:
-        return channel(image)
-    pairs = [channel(image[..., i]) for i in range(3)]
-    return np.stack([p[0] for p in pairs], -1), np.stack([p[1] for p in pairs], -1)
+        return canal(image)
+    pares = [canal(image[..., i]) for i in range(3)]
+    return np.stack([p[0] for p in pares], -1), np.stack([p[1] for p in pares], -1)
 
 
-def sobel_gradient(image: np.ndarray, size: int) -> np.ndarray:
-    """Magnitude de Sobel; size>3 controla uma pré-suavização local."""
-    def channel(data: np.ndarray) -> np.ndarray:
-        source = data.astype(float)
-        if size > 3:
-            source = ndimage.uniform_filter(source, size=size, mode="reflect")
-        gx = ndimage.sobel(source, axis=1, mode="reflect")
-        gy = ndimage.sobel(source, axis=0, mode="reflect")
+def gradiente_sobel(image: np.ndarray, tamanho: int) -> np.ndarray:
+    """Magnitude de Sobel; tamanho>3 controla uma pré-suavização local."""
+    def canal(data: np.ndarray) -> np.ndarray:
+        fonte = data.astype(float)
+        if tamanho > 3:
+            fonte = ndimage.uniform_filter(fonte, size=tamanho, mode="reflect")
+        gx = ndimage.sobel(fonte, axis=1, mode="reflect")
+        gy = ndimage.sobel(fonte, axis=0, mode="reflect")
         magnitude = np.hypot(gx, gy)
         return _u8(magnitude / (magnitude.max() or 1) * 255)
-    return _channels(image, channel)
+    return _canais(image, canal)
 
 
-def frequency_filter(
-    image: np.ndarray, family: str, pass_type: str, cutoff: float, order: int = 2
+def filtro_frequencia(
+    image: np.ndarray, familia: str, tipo_passe: str, corte: float, ordem: int = 2
 ) -> np.ndarray:
-    rows, cols = image.shape[:2]
-    y, x = np.ogrid[:rows, :cols]
-    distance = np.sqrt((y - rows / 2) ** 2 + (x - cols / 2) ** 2)
-    if family == "Gaussiano":
-        low = np.exp(-(distance**2) / (2 * cutoff**2))
-    elif family == "Butterworth":
-        low = 1 / (1 + (distance / cutoff) ** (2 * order))
+    linhas, colunas = image.shape[:2]
+    y, x = np.ogrid[:linhas, :colunas]
+    distancia = np.sqrt((y - linhas / 2) ** 2 + (x - colunas / 2) ** 2)
+    if familia == "Gaussiano":
+        passa_baixa = np.exp(-(distancia**2) / (2 * corte**2))
+    elif familia == "Butterworth":
+        passa_baixa = 1 / (1 + (distancia / corte) ** (2 * ordem))
     else:
-        raise ValueError(f"Família desconhecida: {family}")
-    transfer = low if pass_type == "Passa-baixa" else 1 - low
-    def channel(data: np.ndarray) -> np.ndarray:
-        spectrum = np.fft.fftshift(np.fft.fft2(data))
-        restored = np.real(np.fft.ifft2(np.fft.ifftshift(spectrum * transfer)))
-        if pass_type == "Passa-alta":
-            restored += 127.5
-        return _u8(restored)
-    return _channels(image, channel)
+        raise ValueError(f"Família desconhecida: {familia}")
+    transferencia = passa_baixa if tipo_passe == "Passa-baixa" else 1 - passa_baixa
+    def canal(data: np.ndarray) -> np.ndarray:
+        espectro = np.fft.fftshift(np.fft.fft2(data))
+        restaurado = np.real(np.fft.ifft2(np.fft.ifftshift(espectro * transferencia)))
+        if tipo_passe == "Passa-alta":
+            restaurado += 127.5
+        return _u8(restaurado)
+    return _canais(image, canal)
 
 
-def gaussian_noise(
-    image: np.ndarray, mean: float, sigma: float, seed: int | None = None
+def ruido_gaussiano(
+    image: np.ndarray, media: float, sigma: float, semente: int | None = None
 ) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    noise = rng.normal(mean, sigma, image.shape)
-    return _u8(image.astype(float) + noise)
+    rng = np.random.default_rng(semente)
+    ruido = rng.normal(media, sigma, image.shape)
+    return _u8(image.astype(float) + ruido)
 
 
-def impulse_noise(
+def ruido_impulsivo(
     image: np.ndarray,
-    kind: str,
-    amount: float,
-    salt_ratio: float = 0.5,
-    seed: int | None = None,
+    tipo: str,
+    proporcao: float,
+    fracao_sal: float = 0.5,
+    semente: int | None = None,
 ) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    result = image.copy()
-    selector = rng.random(image.shape[:2])
-    if kind == "Sal":
-        salt, pepper = selector < amount, np.zeros(selector.shape, bool)
-    elif kind == "Pimenta":
-        pepper, salt = selector < amount, np.zeros(selector.shape, bool)
-    elif kind == "Sal e pimenta":
-        salt = selector < amount * salt_ratio
-        pepper = (selector >= amount * salt_ratio) & (selector < amount)
+    rng = np.random.default_rng(semente)
+    resultado = image.copy()
+    seletor = rng.random(image.shape[:2])
+    if tipo == "Sal":
+        sal, pimenta = seletor < proporcao, np.zeros(seletor.shape, bool)
+    elif tipo == "Pimenta":
+        pimenta, sal = seletor < proporcao, np.zeros(seletor.shape, bool)
+    elif tipo == "Sal e pimenta":
+        sal = seletor < proporcao * fracao_sal
+        pimenta = (seletor >= proporcao * fracao_sal) & (seletor < proporcao)
     else:
-        raise ValueError(f"Ruído desconhecido: {kind}")
-    result[salt] = 255
-    result[pepper] = 0
-    return result
+        raise ValueError(f"Ruído desconhecido: {tipo}")
+    resultado[sal] = 255
+    resultado[pimenta] = 0
+    return resultado

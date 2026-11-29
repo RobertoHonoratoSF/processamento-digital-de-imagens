@@ -56,70 +56,70 @@ outputs: dict[str, np.ndarray] = {}
 histograms: tuple[np.ndarray, np.ndarray] | None = None
 
 if operation == "Decomposição RGB":
-    outputs = op.decompose_rgb(image)
+    outputs = op.decomposicao_rgb(image)
 elif operation == "Decomposição HSV":
-    outputs = op.decompose_hsv(image)
+    outputs = op.decomposicao_hsv(image)
 elif operation == "Limiarização":
     k = st.sidebar.slider("Limiar k", 0, 255, 127)
-    outputs = {"Limiarizada": op.threshold(image, k)}
+    outputs = {"Limiarizada": op.limiarizacao(image, k)}
 elif operation == "Transformação logarítmica":
     gain = st.sidebar.slider("Ganho c", 0.1, 3.0, 1.0, 0.1)
-    outputs = {"Logarítmica": op.logarithmic(image, gain)}
+    outputs = {"Logarítmica": op.logaritmica(image, gain)}
 elif operation == "Transformação de potência":
     gain = st.sidebar.slider("Ganho c", 0.1, 3.0, 1.0, 0.1)
     gamma = st.sidebar.slider("Gama γ", 0.1, 5.0, 1.0, 0.1)
-    outputs = {"Potência": op.power_law(image, gain, gamma)}
+    outputs = {"Potência": op.lei_de_potencia(image, gain, gamma)}
 elif operation == "Equalização de histograma":
-    result, before, after = op.equalize_histogram(image)
+    result, before, after = op.equalizar_histograma(image)
     outputs = {"Equalizada": result}
     histograms = before, after
 elif operation == "Fatiamento por intensidade":
     low, high = st.sidebar.slider("Faixa [A, B]", 0, 255, (80, 180))
     preserve = st.sidebar.checkbox("Preservar fundo", value=True)
-    outputs = {"Fatiamento": op.intensity_slice(image, low, high, preserve)}
+    outputs = {"Fatiamento": op.fatiamento_intensidade(image, low, high, preserve)}
 elif operation == "Média gaussiana":
     size = odd_window()
     sigma = st.sidebar.slider("Desvio padrão σ", 0.1, 10.0, 1.0, 0.1)
-    outputs = {"Suavizada": op.gaussian_mean(image, size, sigma)}
+    outputs = {"Suavizada": op.media_gaussiana(image, size, sigma)}
 elif operation == "Filtro de ordem":
     kind = st.sidebar.selectbox("Tipo", ["Mediana", "Mínimo", "Máximo"])
     size = odd_window()
-    outputs = {kind: op.order_filter(image, size, kind)}
+    outputs = {kind: op.filtro_de_ordem(image, size, kind)}
 elif operation == "Mediana adaptativa":
     size = odd_window("Tamanho máximo da janela")
-    outputs = {"Mediana adaptativa": op.adaptive_median(image, size)}
+    outputs = {"Mediana adaptativa": op.mediana_adaptativa(image, size)}
 elif operation == "Máscara de aguçamento":
     size = odd_window()
     sigma = st.sidebar.slider("Desvio padrão da máscara", 0.1, 10.0, 1.0, 0.1)
     gain = st.sidebar.slider("Ganho", 0.0, 5.0, 1.0, 0.1)
-    outputs = {"Aguçada": op.unsharp_mask(image, size, sigma, gain)}
+    outputs = {"Aguçada": op.mascara_de_agucamento(image, size, sigma, gain)}
 elif operation == "Realce por Laplaciano":
     size = odd_window()
     gain = st.sidebar.slider("Ganho", 0.0, 5.0, 1.0, 0.1)
-    enhanced, laplacian = op.laplacian_enhance(image, size, gain)
+    enhanced, laplacian = op.realce_laplaciano(image, size, gain)
     outputs = {"Realçada": enhanced, "Laplaciano ajustado": laplacian}
 elif operation == "Gradiente de Sobel":
     size = odd_window()
-    outputs = {"Magnitude do gradiente": op.sobel_gradient(image, size)}
+    outputs = {"Magnitude do gradiente": op.gradiente_sobel(image, size)}
 elif operation == "Filtro em frequência":
     family = st.sidebar.selectbox("Família", ["Gaussiano", "Butterworth"])
     pass_type = st.sidebar.selectbox("Tipo", ["Passa-baixa", "Passa-alta"])
     max_cutoff = max(1.0, np.hypot(*image.shape[:2]) / 2)
     cutoff = st.sidebar.slider("Frequência de corte", 1.0, float(max_cutoff), min(30.0, float(max_cutoff)))
     order = st.sidebar.slider("Ordem", 1, 10, 2, disabled=family != "Butterworth")
-    outputs = {f"{pass_type} {family}": op.frequency_filter(image, family, pass_type, cutoff, order)}
+    outputs = {f"{pass_type} {family}": op.filtro_frequencia(image, family, pass_type, cutoff, order)}
 elif operation == "Ruído gaussiano":
     mean = st.sidebar.slider("Média da distribuição", -100.0, 100.0, 0.0, 1.0)
     sigma = st.sidebar.slider("Intensidade (desvio padrão)", 0.0, 100.0, 20.0, 1.0)
     seed = st.sidebar.number_input("Semente", 0, 999999, 42)
-    outputs = {"Com ruído gaussiano": op.gaussian_noise(image, mean, sigma, int(seed))}
+    outputs = {"Com ruído gaussiano": op.ruido_gaussiano(image, mean, sigma, int(seed))}
 elif operation == "Ruído impulsivo":
     kind = st.sidebar.selectbox("Tipo", ["Sal", "Pimenta", "Sal e pimenta"])
     amount = st.sidebar.slider("Proporção de pixels", 0.0, 1.0, 0.05, 0.01)
     ratio = st.sidebar.slider("Fração de sal na distribuição", 0.0, 1.0, 0.5, 0.05,
                               disabled=kind != "Sal e pimenta")
     seed = st.sidebar.number_input("Semente", 0, 999999, 42)
-    outputs = {f"Ruído {kind.lower()}": op.impulse_noise(image, kind, amount, ratio, int(seed))}
+    outputs = {f"Ruído {kind.lower()}": op.ruido_impulsivo(image, kind, amount, ratio, int(seed))}
 
 columns = st.columns(min(4, len(outputs) + 1))
 with columns[0]:

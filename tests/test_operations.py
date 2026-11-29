@@ -20,144 +20,143 @@ def assert_image(result, shape):
     assert result.min() >= 0 and result.max() <= 255
 
 
-def test_color_decompositions(rgb):
-    assert set(op.decompose_rgb(rgb)) == {"R", "G", "B"}
-    hsv = op.decompose_hsv(rgb)
+def test_decomposicoes_coloridas(rgb):
+    assert set(op.decomposicao_rgb(rgb)) == {"R", "G", "B"}
+    hsv = op.decomposicao_hsv(rgb)
     assert set(hsv) == {"H", "S", "V"}
-    assert all(channel.shape == rgb.shape[:2] for channel in hsv.values())
+    assert all(canal.shape == rgb.shape[:2] for canal in hsv.values())
 
 
-def test_intensity_operations(gray, rgb):
-    for result in (
-        op.threshold(rgb, 100), op.logarithmic(gray, 1),
-        op.power_law(gray, 1, 2), op.intensity_slice(gray, 50, 150, True),
+def test_operacoes_de_intensidade(gray, rgb):
+    for resultado in (
+        op.limiarizacao(rgb, 100), op.logaritmica(gray, 1),
+        op.lei_de_potencia(gray, 1, 2), op.fatiamento_intensidade(gray, 50, 150, True),
     ):
-        assert result.dtype == np.uint8
-    assert set(np.unique(op.threshold(rgb, 100))) <= {0, 255}
+        assert resultado.dtype == np.uint8
+    assert set(np.unique(op.limiarizacao(rgb, 100))) <= {0, 255}
 
 
-def test_equalization_and_histograms(gray):
-    result, before, after = op.equalize_histogram(gray)
-    assert_image(result, gray.shape)
-    assert before.sum() == gray.size == after.sum()
+def test_equalizacao_e_histogramas(gray):
+    resultado, antes, depois = op.equalizar_histograma(gray)
+    assert_image(resultado, gray.shape)
+    assert antes.sum() == gray.size == depois.sum()
 
 
-@pytest.mark.parametrize("kind", ["Mediana", "Mínimo", "Máximo"])
-def test_spatial_filters(gray, kind):
-    assert_image(op.gaussian_mean(gray, 5, 1.2), gray.shape)
-    assert_image(op.order_filter(gray, 3, kind), gray.shape)
-    assert_image(op.adaptive_median(gray, 5), gray.shape)
-    assert_image(op.unsharp_mask(gray, 3, 1, 1), gray.shape)
-    enhanced, laplacian = op.laplacian_enhance(gray, 5, 1)
-    assert_image(enhanced, gray.shape)
-    assert_image(laplacian, gray.shape)
-    assert_image(op.sobel_gradient(gray, 5), gray.shape)
+@pytest.mark.parametrize("tipo", ["Mediana", "Mínimo", "Máximo"])
+def test_filtros_espaciais(gray, tipo):
+    assert_image(op.media_gaussiana(gray, 5, 1.2), gray.shape)
+    assert_image(op.filtro_de_ordem(gray, 3, tipo), gray.shape)
+    assert_image(op.mediana_adaptativa(gray, 5), gray.shape)
+    assert_image(op.mascara_de_agucamento(gray, 3, 1, 1), gray.shape)
+    realcada, laplaciano = op.realce_laplaciano(gray, 5, 1)
+    assert_image(realcada, gray.shape)
+    assert_image(laplaciano, gray.shape)
+    assert_image(op.gradiente_sobel(gray, 5), gray.shape)
 
 
-@pytest.mark.parametrize("family", ["Gaussiano", "Butterworth"])
-@pytest.mark.parametrize("pass_type", ["Passa-baixa", "Passa-alta"])
-def test_frequency_filters(rgb, family, pass_type):
-    assert_image(op.frequency_filter(rgb, family, pass_type, 4, 2), rgb.shape)
+@pytest.mark.parametrize("familia", ["Gaussiano", "Butterworth"])
+@pytest.mark.parametrize("tipo_passe", ["Passa-baixa", "Passa-alta"])
+def test_filtros_frequencia(rgb, familia, tipo_passe):
+    assert_image(op.filtro_frequencia(rgb, familia, tipo_passe, 4, 2), rgb.shape)
 
 
-def test_noise_is_reproducible(gray):
-    first = op.gaussian_noise(gray, 0, 10, seed=7)
-    second = op.gaussian_noise(gray, 0, 10, seed=7)
-    assert np.array_equal(first, second)
-    impulse = op.impulse_noise(gray, "Sal e pimenta", 0.5, 0.3, seed=7)
-    assert_image(impulse, gray.shape)
-    assert np.any(impulse == 0) and np.any(impulse == 255)
+def test_ruido_e_reproduzivel(gray):
+    primeiro = op.ruido_gaussiano(gray, 0, 10, semente=7)
+    segundo = op.ruido_gaussiano(gray, 0, 10, semente=7)
+    assert np.array_equal(primeiro, segundo)
+    impulsivo = op.ruido_impulsivo(gray, "Sal e pimenta", 0.5, 0.3, semente=7)
+    assert_image(impulsivo, gray.shape)
+    assert np.any(impulsivo == 0) and np.any(impulsivo == 255)
 
 
-def test_rejects_incompatible_equalization(rgb):
+def test_rejeita_equalizacao_incompativel(rgb):
     with pytest.raises(ValueError):
-        op.equalize_histogram(rgb)
+        op.equalizar_histograma(rgb)
 
 
 # --- Testes de propriedade matemática: bloco Caio ---
 
-def test_threshold_boundary(gray):
+def test_limiarizacao_borda(gray):
     flat = np.full((8, 8), 100, dtype=np.uint8)
-    assert op.threshold(flat, 100).min() == 255
-    below = np.full((8, 8), 99, dtype=np.uint8)
-    assert op.threshold(below, 100).max() == 0
+    assert op.limiarizacao(flat, 100).min() == 255
+    abaixo = np.full((8, 8), 99, dtype=np.uint8)
+    assert op.limiarizacao(abaixo, 100).max() == 0
 
 
-def test_logarithmic_monotone_and_zero_gain(gray):
-    result = op.logarithmic(gray, 1.0)
-    assert np.all(np.diff(result.ravel()) >= 0)
-    assert op.logarithmic(gray, 0.0).max() == 0
+def test_logaritmica_monotona_e_ganho_zero(gray):
+    resultado = op.logaritmica(gray, 1.0)
+    assert np.all(np.diff(resultado.ravel()) >= 0)
+    assert op.logaritmica(gray, 0.0).max() == 0
 
 
-def test_power_law_gamma_effect(gray):
-    base_mean = gray.astype(float).mean()
-    bright = op.power_law(gray, 1.0, 0.4).astype(float).mean()
-    dark = op.power_law(gray, 1.0, 2.5).astype(float).mean()
-    assert bright > base_mean
-    assert dark < base_mean
+def test_lei_de_potencia_efeito_gamma(gray):
+    media_base = gray.astype(float).mean()
+    claro = op.lei_de_potencia(gray, 1.0, 0.4).astype(float).mean()
+    escuro = op.lei_de_potencia(gray, 1.0, 2.5).astype(float).mean()
+    assert claro > media_base
+    assert escuro < media_base
 
 
-def test_intensity_slice_zero_background(gray):
-    result = op.intensity_slice(gray, 80, 180, preserve=False)
-    gray_view = op.grayscale(gray)
-    outside = (gray_view < 80) | (gray_view > 180)
-    assert result[outside].max() == 0
+def test_fatiamento_fundo_zero(gray):
+    resultado = op.fatiamento_intensidade(gray, 80, 180, preservar=False)
+    gray_view = op.escala_de_cinza(gray)
+    fora = (gray_view < 80) | (gray_view > 180)
+    assert resultado[fora].max() == 0
 
 
-def test_intensity_slice_preserved_background(gray):
-    result = op.intensity_slice(gray, 80, 180, preserve=True)
-    gray_u8 = op.grayscale(gray)
-    outside = (gray_u8 < 80) | (gray_u8 > 180)
-    assert np.array_equal(result[outside], gray_u8[outside])
+def test_fatiamento_fundo_preservado(gray):
+    resultado = op.fatiamento_intensidade(gray, 80, 180, preservar=True)
+    gray_u8 = op.escala_de_cinza(gray)
+    fora = (gray_u8 < 80) | (gray_u8 > 180)
+    assert np.array_equal(resultado[fora], gray_u8[fora])
 
 
-def test_adaptive_median_reduces_impulse_noise(gray):
-    noisy = op.impulse_noise(gray, "Sal e pimenta", 0.5, 0.5, seed=0)
-    filtered = op.adaptive_median(noisy, 7)
-    mse_noisy = float(np.mean((gray.astype(int) - noisy.astype(int)) ** 2))
-    mse_filtered = float(np.mean((gray.astype(int) - filtered.astype(int)) ** 2))
-    assert mse_filtered < mse_noisy
+def test_mediana_adaptativa_reduz_ruido_impulsivo(gray):
+    ruidosa = op.ruido_impulsivo(gray, "Sal e pimenta", 0.5, 0.5, semente=0)
+    filtrada = op.mediana_adaptativa(ruidosa, 7)
+    mse_ruidosa = float(np.mean((gray.astype(int) - ruidosa.astype(int)) ** 2))
+    mse_filtrada = float(np.mean((gray.astype(int) - filtrada.astype(int)) ** 2))
+    assert mse_filtrada < mse_ruidosa
 
 
 # --- Testes de propriedade matemática: bloco Pedro ---
 
-def test_unsharp_mask_zero_gain_identity(gray):
-    result = op.unsharp_mask(gray, 5, 1.0, 0.0)
-    assert np.array_equal(result, gray)
+def test_mascara_agucamento_ganho_zero_identidade(gray):
+    resultado = op.mascara_de_agucamento(gray, 5, 1.0, 0.0)
+    assert np.array_equal(resultado, gray)
 
 
-def test_laplacian_uniform_image_is_zero(gray):
+def test_laplaciano_imagem_uniforme_e_zero(gray):
     flat = np.full((16, 16), 128, dtype=np.uint8)
-    _, laplacian = op.laplacian_enhance(flat, 3, 1.0)
-    center = 127
-    assert np.all(np.abs(laplacian.astype(int) - center) <= 1)
+    _, laplaciano = op.realce_laplaciano(flat, 3, 1.0)
+    centro = 127
+    assert np.all(np.abs(laplaciano.astype(int) - centro) <= 1)
 
 
-def test_sobel_uniform_image_is_zero(gray):
+def test_sobel_imagem_uniforme_e_zero(gray):
     flat = np.full((16, 16), 200, dtype=np.uint8)
-    result = op.sobel_gradient(flat, 3)
-    assert result.max() == 0
+    resultado = op.gradiente_sobel(flat, 3)
+    assert resultado.max() == 0
 
 
-def test_frequency_lowpass_smooths(gray):
-    result = op.frequency_filter(gray, "Gaussiano", "Passa-baixa", 4.0)
-    assert result.astype(float).std() < gray.astype(float).std()
+def test_passa_baixa_suaviza(gray):
+    resultado = op.filtro_frequencia(gray, "Gaussiano", "Passa-baixa", 4.0)
+    assert resultado.astype(float).std() < gray.astype(float).std()
 
 
-def test_gaussian_noise_zero_mean_approx(gray):
-    noisy = op.gaussian_noise(gray, 0.0, 30.0, seed=42)
-    diff = noisy.astype(float) - gray.astype(float)
+def test_ruido_gaussiano_media_zero_aprox(gray):
+    ruidosa = op.ruido_gaussiano(gray, 0.0, 30.0, semente=42)
+    diff = ruidosa.astype(float) - gray.astype(float)
     assert abs(diff.mean()) < 5.0
 
 
-def test_impulse_noise_sal_no_new_zeros(gray):
-    result = op.impulse_noise(gray, "Sal", 0.1, 0.5, seed=1)
-    new_zeros = (result == 0) & (gray != 0)
-    assert not new_zeros.any()
+def test_ruido_sal_sem_novos_zeros(gray):
+    resultado = op.ruido_impulsivo(gray, "Sal", 0.1, 0.5, semente=1)
+    novos_zeros = (resultado == 0) & (gray != 0)
+    assert not novos_zeros.any()
 
 
-def test_impulse_noise_pimenta_no_new_whites(gray):
-    result = op.impulse_noise(gray, "Pimenta", 0.1, 0.5, seed=1)
-    new_whites = (result == 255) & (gray != 255)
-    assert not new_whites.any()
-
+def test_ruido_pimenta_sem_novos_brancos(gray):
+    resultado = op.ruido_impulsivo(gray, "Pimenta", 0.1, 0.5, semente=1)
+    novos_brancos = (resultado == 255) & (gray != 255)
+    assert not novos_brancos.any()
