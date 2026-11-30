@@ -88,7 +88,7 @@ if operation == "Decomposição RGB":
 elif operation == "Decomposição HSV":
     outputs = timed(op.decomposicao_hsv, image)
     details.append(lambda: st.markdown(
-        "Fórmulas dos slides (RGB em [0, 1]): H a partir de θ = arccos(·), em [0°, 360°]; "
+        "RGB normalizado em [0, 1]: H a partir de θ = arccos(·), em [0°, 360°]; "
         "S = 1 − 3·min(R,G,B)/(R+G+B); **V = (R+G+B)/3**. Cada canal é exibido em [0, 255]. "
         "Pixels cinza (R = G = B) têm S = 0 e matiz indefinido; a fórmula dá θ = 90° (H = 64)."))
 elif operation == "Limiarização":
